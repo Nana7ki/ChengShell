@@ -382,6 +382,30 @@ try{
  await check('Dock tray-only pin requests the configured target',"last('openPin')==='QQ.exe'")
  await run("host('windows',[{name:'QQ',source:'QQ',title:'会话',id:112,instance:123}]);q('.unread').click()")
  await check('Dock stale messenger fallback retains pin and window identity',"last('window').pin==='QQ.exe'&&last('window').id===112&&last('window').instance===123&&last('window').action==='focus'")
+ await run("host('windows',[{name:'QQ',source:'QQ',title:'会话',id:112,instance:123,target:'QQ.exe'},{name:'Gemini',title:'Gemini',id:220,instance:221,target:'shell:AppsFolder\\\\Example.Gemini!App'}]);all('.tile')[2].dispatchEvent(new MouseEvent('contextmenu'))")
+ await wait(120)
+ await check('Dock running app menu offers real dock pin and launcher pin without fake preview pin',`(()=>{
+  const headPin=q('#preview [data-action="head-pin"]')
+  const dockPin=q('#preview [data-action="dock-pin"]')
+  const launcherPin=q('#preview [data-action="launcher-pin"]')
+  return !!headPin&&headPin.getAttribute('aria-pressed')==='false'&&
+   !!dockPin&&dockPin.textContent.includes('固定到任务栏')&&
+   !!launcherPin&&launcherPin.textContent.includes('置顶到启动台')&&
+   all('#preview .between button').length===3
+ })()`)
+ await screenshot('dock-menu')
+ await run("q('#preview [data-action=\"head-pin\"]').click()")
+ await check('Dock header pin button pins app to taskbar for real',"last('window').id===220&&last('window').action==='pin'")
+ await run("host('pins',[{name:'QQ',source:'QQ',target:'QQ.exe'},{name:'Gemini',target:'shell:AppsFolder\\\\Example.Gemini!App'}]);host('windows',[])")
+ await wait(80)
+ await check('Pinned app stays on Dock after closing all windows',"all('.tile').length===3&&all('.tile')[2].getAttribute('aria-label')==='Gemini'&&!all('.tile')[2].classList.contains('running')")
+ await run("all('.tile')[2].dispatchEvent(new MouseEvent('contextmenu'))")
+ await wait(100)
+ await run("q('#preview [data-action=\"launcher-pin\"]').click()")
+ await check('Dock context menu toggles launcher home pin',"last('launcherToggle')==='shell:AppsFolder\\\\Example.Gemini!App'")
+ await run("host('launcherItems',['shell:AppsFolder\\\\Example.Gemini!App']);all('.tile')[2].dispatchEvent(new MouseEvent('contextmenu'))")
+ await wait(100)
+ await check('Dock context menu reflects launcher home pinned state',`q('#preview [data-action="launcher-pin"]').getAttribute('aria-pressed')==='true'&&q('#preview [data-action="launcher-pin"]').textContent.includes('移出启动台')&&q('#preview [data-action="dock-pin"]').textContent.includes('取消固定')`)
 
  await open('launcher',710,522)
  await run(`styleView();host('show',true)

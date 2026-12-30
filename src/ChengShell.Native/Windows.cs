@@ -8,6 +8,8 @@ public record AppWindow(long Id,string Name,string Title,string Path,string Icon
     [System.Text.Json.Serialization.JsonIgnore]
     public int ProcessId {get;init;}
     [System.Text.Json.Serialization.JsonIgnore] public long Started {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore] public string? AppId {get;init;}
+    public string Target {get;init;} = "";
     public long Instance {get;init;}
 }
 
@@ -183,7 +185,7 @@ public sealed class Windows : IDisposable
                 var source=Notice.Identify(appId)??Notice.Identify(raw);
                 string name=Applications.DisplayName(path,raw,appId);
                 string icon=ShellIcons.For(path,h,appId);
-                result.Add(new AppWindow(h,name,title,path,icon,source,h==active,Desktop.IsIconic(h)){ProcessId=pid,Started=Started(pid)});
+                result.Add(new AppWindow(h,name,title,path,icon,source,h==active,Desktop.IsIconic(h)){ProcessId=pid,Started=Started(pid),AppId=appId});
             }
             catch(Exception e) when (e is InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception) { }
             return true;

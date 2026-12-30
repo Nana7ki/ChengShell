@@ -56,6 +56,26 @@ public class ApplicationTests(ITestOutputHelper output)
         Assert.Equal("Codex",Applications.DisplayName("ChatGPT.exe","ChatGPT","OpenAI.Codex_abc!App"));
     }
 
+    [Fact]
+    public void ResolveWindowTargetPrefersExplorerShellAppAndExecutable()
+    {
+        string explorerExe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+        string notepadExe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"notepad.exe");
+        var explorerWin=new AppWindow(1,"文件资源管理器","文档",explorerExe,"",null,true,false);
+        Assert.Equal("explorer.exe",Applications.ResolveWindowTarget(explorerWin,[]));
+
+        var uwpApp=new AppEntry("Windows 终端",@"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App");
+        string packagedExe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"WindowsApps","Microsoft.WindowsTerminal","WindowsTerminal.exe");
+        var uwpWin=new AppWindow(2,"Windows 终端","PowerShell",packagedExe,"",null,false,false)
+        {
+            AppId="Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"
+        };
+        Assert.Equal(uwpApp.Target,Applications.ResolveWindowTarget(uwpWin,[uwpApp]));
+
+        var win32Win=new AppWindow(3,"记事本","无标题",notepadExe,"",null,false,false);
+        Assert.Equal(notepadExe,Applications.ResolveWindowTarget(win32Win,[]));
+    }
+
     static (int Size,bool Alpha) Inspect(string url)
     {
         const string prefix="data:image/png;base64,";

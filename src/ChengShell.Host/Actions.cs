@@ -310,7 +310,8 @@ sealed partial class Shell
                     {
                         case "close": Desktop.PostMessage(h,0x10,0,0);break;
                         case "min": Desktop.ShowWindowAsync(h,6);break;
-                        case "pin": await AddPin(win.Path);break;
+                        case "pin": await AddPin(Applications.ResolveWindowTarget(win,apps),true);break;
+                        case "launcher": ToggleLauncherItem(Applications.ResolveWindowTarget(win,apps),true);break;
                         default:
                             if(!await Activate(win)) Hint("窗口未能激活，未读已保留");
                             break;
@@ -347,7 +348,9 @@ sealed partial class Shell
                     var moving=pins[i];
                     pins.RemoveAt(i);
                     if(to>=0) pins.Insert(Math.Min(to,pins.Count),moving);
-                    Change(config with {Pins=pins.ToArray()}); await Pins();break;
+                    Change(config with {Pins=pins.ToArray()}); await Pins();
+                    if(to<0) Hint("已取消固定任务栏");
+                    break;
                 case "choosePin":
                     dialog=true;
                     var picker=new OpenFileDialog{Filter="应用与快捷方式|*.exe;*.lnk",DereferenceLinks=false};
@@ -382,7 +385,7 @@ sealed partial class Shell
                     break;
                 case "run" when sender==launcher: await RunMessage(v);break;
                 case "launcherCatalog" when sender==launcher: PublishLauncherCatalog();break;
-                case "launcherToggle" when sender==launcher: ToggleLauncherItem(s);break;
+                case "launcherToggle" when sender==launcher || sender==dock: ToggleLauncherItem(s,sender==dock);break;
                 case "launcherMove" when sender==launcher:
                     MoveLauncherItem(v.GetProperty("target").GetString(),v.GetProperty("delta").GetInt32());break;
                 case "launcherPick" when sender==launcher: PickLauncherItem(s=="folder");break;
@@ -409,15 +412,21 @@ sealed partial class Shell
         {
             Change(config with {Pins=config.Pins.Where(p=>!p.Equals(existing,StringComparison.OrdinalIgnoreCase)).ToArray()});
             await Pins();
+            Hint("已取消固定任务栏");
             return;
         }
-        await AddPin(target);
+        await AddPin(target,true);
     }
-    async Task AddPin(string file)
+    async Task AddPin(string file,bool notify=false)
     {
         if(!Settings.AllowedPin(file)) {Hint("不支持固定该项目，请选择已装应用或本地 exe/lnk"); return;}
-        if(config.Pins.Any(p=>p.Equals(file,StringComparison.OrdinalIgnoreCase))) return;
+        if(config.Pins.Any(p=>p.Equals(file,StringComparison.OrdinalIgnoreCase)))
+        {
+            if(notify) Hint("该项目已固定在任务栏");
+            return;
+        }
         Change(config with {Pins=[..config.Pins,file]});
         await Pins();
+        if(notify) Hint("已固定到任务栏");
     }
 }

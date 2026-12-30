@@ -192,6 +192,7 @@ sealed partial class Shell : IDisposable
         PublishFocus();
         Publish();
         await Pins();
+        dock.Send("launcherItems",config.LauncherItems);
         await Refresh();
         if(live) meter.Interval=TimeSpan.FromMilliseconds(250);
         if(check) meter.Start();
@@ -268,6 +269,7 @@ sealed partial class Shell : IDisposable
             launcher.Send("indexed",apps.Length);
             PublishApps();
             await Pins();
+            await Refresh();
         }
         catch(Exception e) { Program.Log(e); Hint("应用扫描未完成"); }
     }
@@ -629,7 +631,11 @@ sealed partial class Shell : IDisposable
             {
                 var w=snapshot[i];
                 var prior=running.FirstOrDefault(x=>x.Id==w.Id && x.ProcessId==w.ProcessId && x.Started==w.Started);
-                snapshot[i]=w with {Instance=prior!=null && !destroyed.Contains(w.Id)?prior.Instance:++instance};
+                snapshot[i]=w with
+                {
+                    Instance=prior!=null && !destroyed.Contains(w.Id)?prior.Instance:++instance,
+                    Target=Applications.ResolveWindowTarget(w,apps)
+                };
             }
             destroyed.Clear();
             if(snapshot.SequenceEqual(running)) return;
@@ -824,6 +830,7 @@ sealed partial class Shell : IDisposable
         if(c.Silent!=old.Silent || c.Blocked!=old.Blocked || c.DoNotDisturb!=old.DoNotDisturb || c.BlockAll!=old.BlockAll)
             PublishPolicy();
         if(c.Plugins!=old.Plugins || c.Disabled!=old.Disabled) UpdateGrants();
+        if(!c.LauncherItems.SequenceEqual(old.LauncherItems)) dock.Send("launcherItems",c.LauncherItems);
         if((old with {Dark=c.Dark,Blur=c.Blur,Opacity=c.Opacity,Warmth=c.Warmth,Radius=c.Radius,
             Size=c.Size,Zoom=c.Zoom})==c)
         {

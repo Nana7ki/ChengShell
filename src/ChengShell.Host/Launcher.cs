@@ -91,19 +91,31 @@ sealed partial class Shell
         launcher.Send("launcherCatalog",new {limit=LauncherHome.CustomLimit,items=customItems,apps=appList,workspace=workspaceList});
     }
 
-    void ToggleLauncherItem(string? target)
+    void ToggleLauncherItem(string? target,bool fromDock=false)
     {
-        if(string.IsNullOrWhiteSpace(target)) return;
+        if(string.IsNullOrWhiteSpace(target))
+        {
+            if(fromDock) Hint("暂不支持将该项目置顶到启动台");
+            return;
+        }
         bool existed=IsLauncherItem(target);
+        if(!existed && !LauncherHome.AllowedItem(target))
+        {
+            if(fromDock) Hint("暂不支持将该项目置顶到启动台");
+            return;
+        }
         if(!existed && config.LauncherItems.Length>=LauncherHome.CustomLimit)
         {
-            launcher.Send("catalogNote",$"最多放 {LauncherHome.CustomLimit} 项，请先移出不需要的条目");
+            string note=$"启动台首页最多放 {LauncherHome.CustomLimit} 项，请先移出不需要的条目";
+            launcher.Send("catalogNote",note);
+            if(fromDock) Hint(note);
             return;
         }
         var next=LauncherHome.ToggleItem(config.LauncherItems,target);
         if(next.SequenceEqual(config.LauncherItems)) return;
         Change(config with {LauncherItems=next});
         PublishLauncherCatalog();
+        if(fromDock) Hint(existed?"已从启动台首页移出":"已置顶到启动台首页");
     }
 
     void MoveLauncherItem(string? target,int delta)

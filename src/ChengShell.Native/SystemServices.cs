@@ -187,6 +187,75 @@ public static class Applications
         return AppNames.Known(name)??name;
     }
 
+    static bool IsBrowserExe(string path)
+    {
+        if(string.IsNullOrWhiteSpace(path)) return false;
+        string name=Path.GetFileName(path);
+        return name.Equals("msedge.exe",StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("msedge_proxy.exe",StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("chrome.exe",StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("chrome_proxy.exe",StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsBrowserProxy(string linkTarget,string windowPath)
+    {
+        if(string.IsNullOrWhiteSpace(linkTarget) || string.IsNullOrWhiteSpace(windowPath)) return false;
+        if(linkTarget.Equals(windowPath,StringComparison.OrdinalIgnoreCase)) return true;
+        string a=Path.GetFileName(linkTarget),b=Path.GetFileName(windowPath);
+        bool aEdge=a.Equals("msedge.exe",StringComparison.OrdinalIgnoreCase) || a.Equals("msedge_proxy.exe",StringComparison.OrdinalIgnoreCase);
+        bool bEdge=b.Equals("msedge.exe",StringComparison.OrdinalIgnoreCase) || b.Equals("msedge_proxy.exe",StringComparison.OrdinalIgnoreCase);
+        if(aEdge && bEdge) return true;
+        bool aChrome=a.Equals("chrome.exe",StringComparison.OrdinalIgnoreCase) || a.Equals("chrome_proxy.exe",StringComparison.OrdinalIgnoreCase);
+        bool bChrome=b.Equals("chrome.exe",StringComparison.OrdinalIgnoreCase) || b.Equals("chrome_proxy.exe",StringComparison.OrdinalIgnoreCase);
+        return aChrome && bChrome;
+    }
+
+    public static string ResolveWindowTarget(AppWindow win,IEnumerable<AppEntry> installed)
+    {
+        var list=installed as AppEntry[] ?? installed.ToArray();
+        if(win.Path.EndsWith(@"\explorer.exe",StringComparison.OrdinalIgnoreCase) ||
+            win.Path.Equals("explorer.exe",StringComparison.OrdinalIgnoreCase))
+            return "explorer.exe";
+
+        if(!string.IsNullOrWhiteSpace(win.AppId))
+        {
+            string shellTarget=@"shell:AppsFolder\"+win.AppId;
+            var byAppId=list.FirstOrDefault(a=>a.Target.Equals(shellTarget,StringComparison.OrdinalIgnoreCase));
+            if(byAppId!=null) return byAppId.Target;
+            if(Settings.AllowedPin(shellTarget) &&
+                (win.Path.Contains(@"\WindowsApps\",StringComparison.OrdinalIgnoreCase) || !Settings.AllowedPin(win.Path)))
+                return shellTarget;
+        }
+
+        var byName=list.FirstOrDefault(a=>a.Label.Equals(win.Name,StringComparison.OrdinalIgnoreCase) && Settings.AllowedPin(a.Target));
+        if(byName!=null)
+        {
+            if(byName.Target.Equals(win.Path,StringComparison.OrdinalIgnoreCase) ||
+                byName.Target.StartsWith(@"shell:AppsFolder\",StringComparison.OrdinalIgnoreCase))
+                return byName.Target;
+            if(byName.Target.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))
+            {
+                string linkTarget=ShellIcons.Shortcut(byName.Target).Target;
+                if(linkTarget.Equals(win.Path,StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrEmpty(linkTarget) || IsBrowserProxy(linkTarget,win.Path))
+                    return byName.Target;
+            }
+        }
+
+        if(IsBrowserExe(win.Path) && !string.IsNullOrWhiteSpace(win.Title))
+        {
+            var pwa=list.FirstOrDefault(a=>
+                a.Target.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase) &&
+                (a.Label.Equals(win.Title,StringComparison.OrdinalIgnoreCase) ||
+                 win.Title.StartsWith(a.Label+" - ",StringComparison.OrdinalIgnoreCase)) &&
+                IsBrowserProxy(ShellIcons.Shortcut(a.Target).Target,win.Path) &&
+                Settings.AllowedPin(a.Target));
+            if(pwa!=null) return pwa.Target;
+        }
+
+        return Settings.AllowedPin(win.Path) ? win.Path : "";
+    }
+
     public static AppEntry[] Scan()
     {
         Dictionary<string,AppEntry> items=new(StringComparer.OrdinalIgnoreCase);

@@ -6,9 +6,21 @@ import {badgeAnchor} from './badge.js'
 
 const shelf=$('#shelf'),plate=$('#plate'),rail=$('#rail'),preview=$('#preview')
 const favorites=new Set()
-let windows=[],pins=[],tiles=[],cfg={size:48,zoom:1.55},unread=[],size=48
+const PIN_ICON='M8 3H16M9 3v6l-4 5h14l-4-5V3M12 14v7'
+const STAR_ICON='M12 3.5l2.6 5.3 5.9.8-4.3 4.1 1 5.8L12 16.7 6.8 19.5l1-5.8-4.3-4.1 5.9-.8z'
+let windows=[],pins=[],launcherItems=[],tiles=[],cfg={size:48,zoom:1.55},unread=[],size=48
 let mouse=null,hoverTimer,hideTimer,hot,drag=-1,menuOpen=false,baseWidth=0
 let aimPending=false,expandedHit=false
+function canonical(t){
+ if(!t)return ''
+ const lower=String(t).toLowerCase()
+ return lower.startsWith('shell:appsfolder\\')||lower==='explorer.exe'?lower:lower.replace(/[\\\/]+$/,'')
+}
+function isInLauncher(target){
+ const key=canonical(target)
+ return !!key&&launcherItems.some(x=>canonical(x)===key)
+}
+function groupKey(w){return canonical(w.target)||w.name.toLowerCase()}
 
 // Invert the settled rail, not the moving DOM. At either end, a stationary
 // pointer must see the same Gaussian weights throughout the spring motion.
@@ -42,7 +54,7 @@ function anchor(){
  // mid-spring. The pointer can cross the gap during the leave grace period.
  const bottom=24+size*(1+1.14*(cfg.zoom-1))+9
  preview.style.bottom=bottom+'px'
- preview.style.maxHeight=Math.min(172,innerHeight-bottom-6)+'px'
+ preview.style.maxHeight=Math.min(220,innerHeight-bottom-6)+'px'
 }
 const sample=frameProbe('__dockPerf')
 const slide=createRetreat(shelf,region)
@@ -128,35 +140,74 @@ function tool(title,path,click){
  b.title=b.ariaLabel=title;b.append(icon(path,15));b.onclick=click
  return b
 }
+function toggleDockPin(t){
+ if(t.pin>=0){send('pin',{index:t.pin,to:-1});hide();leave();return}
+ if(t.group.length){action(t.group[0],'pin');return}
+ if(t.target){send('togglePin',t.target);hide();leave()}
+}
+function toggleLauncherPin(t){
+ if(t.target){send('launcherToggle',t.target);hide();leave();return}
+ if(t.group.length){action(t.group[0],'launcher')}
+}
 function details(t,menu=false){
  if(!t.el.isConnected)return
  cancel();clearTimeout(hoverTimer);hot=t;menuOpen=menu
- preview.replaceChildren(create('h3','ell',t.label+(t.group.length>1?' · '+t.group.length:'')))
+ const head=create('div','head')
+ head.append(create('h3','ell',t.label+(t.group.length>1?' · '+t.group.length:'')))
+ if(t!==tiles[0]){
+  const pinned=t.pin>=0
+  const pinBtn=tool(pinned?'已固定到任务栏 · 点击取消':'固定到任务栏（关闭窗口后保留）',PIN_ICON,()=>toggleDockPin(t))
+  pinBtn.classList.add('pin-toggle')
+  pinBtn.dataset.action='head-pin'
+  pinBtn.setAttribute('aria-pressed',String(pinned))
+  head.append(pinBtn)
+ }
+ preview.replaceChildren(head)
  const sorted=[...t.group].sort((a,b)=>Number(favorites.has(b.id))-Number(favorites.has(a.id)))
  for(const w of sorted){
   const row=create('div','between'),open=create('button','row flex')
   open.append(dockIcon(w.icon,w.name),create('span','ell',w.title))
   open.title='切换到 '+w.title;open.onclick=()=>action(w)
-  const pinned=favorites.has(w.id)
-  const pin=tool(pinned?'取消预览置顶':'在预览中置顶','M8 3H16M9 3v6l-4 5h14l-4-5V3M12 14v7',()=>{
-   if(pinned)favorites.delete(w.id);else favorites.add(w.id)
-   details(t,menu);preview.scrollTop=0
-  })
-  pin.setAttribute('aria-pressed',pinned)
+  row.append(open)
+  if(t.group.length>1){
+   const favored=favorites.has(w.id)
+   const promote=tool(favored?'取消靠前显示':'在预览列表中靠前显示','M12 19V5M5 12l7-7 7 7',()=>{
+    if(favored)favorites.delete(w.id);else favorites.add(w.id)
+    details(t,menu);preview.scrollTop=0
+   })
+   promote.setAttribute('aria-pressed',String(favored))
+   row.append(promote)
+  }
   const min=tool('最小化','M5 12h14',()=>action(w,'min'))
   const close=tool('关闭窗口','M6 6l12 12M18 6 6 18',()=>action(w,'close'))
   close.classList.add('close')
-  row.append(open,pin,min,close);preview.append(row)
+  row.append(min,close);preview.append(row)
  }
  if(menu){
-  const b=create('button','manage',t.pin>=0?'取消固定':t.group.length?'固定到 Dock':'管理固定应用')
-  b.onclick=()=>{
-   if(t.pin>=0)send('pin',{index:t.pin,to:-1})
-   else if(t.group.length)action(t.group[0],'pin')
-   else send('managePins')
-   hide();leave()
+  if(t===tiles[0]){
+   const b=create('button','manage','管理固定应用')
+   b.onclick=()=>{send('managePins');hide();leave()}
+   preview.append(b)
+  }else{
+   const actions=create('div','menu-actions')
+   const dockPinned=t.pin>=0
+   const dockBtn=create('button','manage menu-btn'+(dockPinned?' active-item':''))
+   dockBtn.dataset.action='dock-pin'
+   dockBtn.setAttribute('aria-pressed',String(dockPinned))
+   dockBtn.append(icon(PIN_ICON,14),create('span','',dockPinned?'取消固定任务栏':'固定到任务栏'))
+   dockBtn.onclick=()=>toggleDockPin(t)
+   actions.append(dockBtn)
+
+   const inLauncher=isInLauncher(t.target)
+   const launcherBtn=create('button','manage menu-btn'+(inLauncher?' active-item':''))
+   launcherBtn.dataset.action='launcher-pin'
+   launcherBtn.setAttribute('aria-pressed',String(inLauncher))
+   launcherBtn.append(icon(STAR_ICON,14),create('span','',inLauncher?'移出启动台首页':'置顶到启动台'))
+   launcherBtn.onclick=()=>toggleLauncherPin(t)
+   actions.append(launcherBtn)
+
+   preview.append(actions)
   }
-  preview.append(b)
  }
  preview.hidden=false;anchor();region()
 }
@@ -188,9 +239,9 @@ function dockIcon(url,label){
  }
  return node
 }
-function add(label,url,group,pin=-1,source=null){
+function add(label,url,group,pin=-1,source=null,target='',key=''){
  const el=create('button','tile'),glyph=create('span','glyph')
- const t={el,label,group,pin,url,source:source||group[0]?.source,spring:new Spring(1,5,.81)}
+ const t={el,label,group,pin,url,target:target||group[0]?.target||'',key:key||label.toLowerCase(),source:source||group[0]?.source,spring:new Spring(1,5,.81)}
  if(!tiles.length){
   el.classList.add('start')
   glyph.append(icon('M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',28))
@@ -226,21 +277,30 @@ function badges(){
 function draw(reset=false){
  const groups=new Map()
  for(const w of windows){
-  const key=w.name.toLowerCase()
+  const key=groupKey(w)
   if(!groups.has(key))groups.set(key,[])
   groups.get(key).push(w)
  }
  for(const id of favorites)if(!windows.some(w=>w.id===id))favorites.delete(id)
  const fixed=pins.map(p=>{
-  const key=p.name.toLowerCase(),group=groups.get(key)||[]
-  groups.delete(key);return group
+  const targetKey=canonical(p.target)
+  let matchKey=targetKey&&groups.has(targetKey)?targetKey:null
+  if(!matchKey){
+   const nameKey=p.name.toLowerCase()
+   for(const [k,g] of groups){
+    if(k===nameKey||g[0].name.toLowerCase()===nameKey){matchKey=k;break}
+   }
+  }
+  const group=matchKey?groups.get(matchKey):[]
+  if(matchKey)groups.delete(matchKey)
+  return group
  })
  // Z-order and title changes shouldn't restart the animation or dismiss the card.
  const running=tiles.slice(pins.length+1)
- if(tiles.length&&!reset&&groups.size===running.length&&running.every(t=>groups.has(t.label.toLowerCase()))){
+ if(tiles.length&&!reset&&groups.size===running.length&&running.every(t=>groups.has(t.key))){
   let refreshCard=false
   for(const t of tiles.slice(1)){
-   const group=t.pin>=0?fixed[t.pin]:groups.get(t.label.toLowerCase())
+   const group=t.pin>=0?fixed[t.pin]:groups.get(t.key)
    const url=group[0]?.icon||pins[t.pin]?.icon
    if(hot===t&&!preview.hidden){
     refreshCard=group.length!==t.group.length||group.some((w,i)=>
@@ -250,7 +310,7 @@ function draw(reset=false){
     t.el.firstChild.removeAttribute('style')
     t.el.firstChild.replaceChildren(dockIcon(url,t.label));t.url=url
    }
-   t.group=group;t.source=pins[t.pin]?.source||group[0]?.source
+   t.group=group;t.target=pins[t.pin]?.target||group[0]?.target||t.target;t.source=pins[t.pin]?.source||group[0]?.source
   }
   badges()
   if(refreshCard)details(hot,menuOpen)
@@ -258,9 +318,9 @@ function draw(reset=false){
  }
  hide(false);rail.replaceChildren();tiles=[]
  add('启动台',null,[])
- pins.forEach((p,i)=>add(p.name,fixed[i][0]?.icon||p.icon,fixed[i],i,p.source))
+ pins.forEach((p,i)=>add(p.name,fixed[i][0]?.icon||p.icon,fixed[i],i,p.source,p.target,canonical(p.target)||p.name.toLowerCase()))
  if(groups.size)rail.append(create('div','sep'))
- for(const group of groups.values())add(group[0].name,group[0].icon,group)
+ for(const [key,group] of groups.entries())add(group[0].name,group[0].icon,group,-1,group[0].source,group[0].target||'',key)
  resize();badges();auto()
 }
 function resize(){
@@ -287,6 +347,7 @@ function resize(){
  anchor();region()
 }
 on('pins',v=>{pins=v;draw(true)})
+on('launcherItems',v=>{launcherItems=Array.isArray(v)?v:[];if(!preview.hidden&&hot)details(hot,menuOpen)})
 on('windows',v=>{windows=v;draw()})
 on('unread',v=>{unread=v;badges()})
 on('material',({config:c})=>{
