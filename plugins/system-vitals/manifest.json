@@ -1,0 +1,15 @@
+{
+  "id": "system-vitals",
+  "name": "脉动 · 系统监测",
+  "version": 1,
+  "mode": "custom_html",
+  "entry": "index.html",
+  "permissions": ["metrics"],
+  "widget": {
+    "kind": "custom_html",
+    "x": 56,
+    "y": 632,
+    "width": 344,
+    "height": 206
+  }
+}

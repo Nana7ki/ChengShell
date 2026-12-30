@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; connect-src 'none'; frame-src 'none'">
+<link rel="stylesheet" href="../shared/glass.css"><link rel="stylesheet" href="./view.css">
+<script type="module" src="../shared/theme-engine.js"></script><script type="module" src="./view.js"></script></head>
+<body>
+
+<div id="strip">
+<header class="floating between">
+ <div id="left" class="glass row"><button id="home" data-command="launcher" title="启动台 · Alt + Space"><i></i>清澄</button><b id="focus" class="ell">桌面</b><span id="date"></span></div>
+ <div id="right" class="glass row">
+  <button id="trayBtn" title="托盘抽屉"></button>
+  <button id="network" aria-label="网络与蓝牙设置" title="网络与蓝牙设置"></button><span id="speed"><span></span><span></span></span>
+  <button id="sound" data-send="mute"></button><span id="power"></span><span id="input"></span>
+  <button id="controls" data-command="control" title="控制中心 · Alt + C"></button>
+ </div>
+</header>
+<section id="island" class="glass">
+ <div id="quiet" class="row"><i></i><time></time><button id="focusRemaining" title="管理专注计时" hidden></button><button id="unread" title="查看未读" aria-label="查看未读"><b></b></button></div>
+ <div id="detail" hidden>
+  <div class="row"><div id="mark"></div><div class="flex"><div class="between"><strong id="brand"></strong><span id="count"></span></div><h2 class="ell" id="title"></h2></div></div>
+  <p id="body"></p>
+  <div id="tools" class="between"><button id="prev" title="上一条"></button><button id="open">直达窗口</button><button id="read">标记已读</button><button id="mute">静音</button><button id="next" title="下一条"></button></div>
+  <div id="track"><div id="progress"></div></div>
+ </div>
+</section>
+</div>
+<aside id="tray" hidden class="glass"></aside><output class="glass" hidden></output></body></html>

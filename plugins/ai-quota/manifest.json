@@ -1,0 +1,15 @@
+{
+  "id": "ai-quota",
+  "name": "额度 · AI 订阅",
+  "version": 1,
+  "mode": "custom_html",
+  "entry": "index.html",
+  "permissions": ["quota", "quota:refresh"],
+  "widget": {
+    "kind": "custom_html",
+    "x": 1136,
+    "y": 72,
+    "width": 344,
+    "height": 272
+  }
+}

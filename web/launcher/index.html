@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; connect-src 'none'; frame-src 'none'">
+<link rel="stylesheet" href="../shared/glass.css"><link rel="stylesheet" href="./view.css">
+<script type="module" src="../shared/theme-engine.js"></script><script type="module" src="./view.js"></script></head>
+<body>
+<main class="glass" data-hit>
+<header class="row"><input autofocus aria-label="搜索启动台" placeholder="搜索窗口、应用、目录，或输入算式与命令" class="flex" maxlength="128"><button data-send="hide">Esc</button></header>
+<nav class="row" aria-label="搜索范围">
+ <button data-scope="all" aria-pressed="true">全部</button>
+ <button data-scope="windows">窗口</button>
+ <button data-scope="folders">目录</button>
+ <span class="small"><kbd>Tab</kbd> 切换范围</span>
+ <button id="customize" type="button" title="自己选择把哪些应用、文件夹或文件放到启动台首页">自定义首页</button>
+</nav>
+<div id="shortcuts" class="row" aria-label="常用应用" hidden></div>
+<div id="results"></div>
+<section id="editor" aria-label="自定义启动台首页" hidden>
+ <div class="editorHead between">
+  <div class="row"><strong>自定义启动台首页</strong><span id="pickedCount" class="small">0 / 12</span></div>
+  <div class="row editorActions">
+   <button id="pickFile" type="button">+ 应用/文件</button>
+   <button id="pickFolder" type="button">+ 文件夹</button>
+   <button id="editorDone" type="button" class="primary">完成</button>
+  </div>
+ </div>
+ <p id="editorNote" class="small" role="status" hidden></p>
+ <div id="picked" aria-label="已放到首页的项目"></div>
+ <input id="pickFilter" type="search" placeholder="筛选本机应用或工作目录，点击即可放上首页…" maxlength="64">
+ <div id="catalogList"></div>
+</section>
+<footer class="between"><span id="index" role="status">正在建立本机应用索引</span><span>↑ ↓ 选择　↵ <span id="verb">打开</span></span></footer></main></body></html>

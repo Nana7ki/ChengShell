@@ -1,0 +1,28 @@
+{
+  "id": "quick-launch",
+  "name": "常用 · 快捷启动",
+  "version": 1,
+  "permissions": [
+    "pins",
+    "commands"
+  ],
+  "widget": {
+    "kind": "pins",
+    "x": 56,
+    "y": 472,
+    "width": 344,
+    "height": 148
+  },
+  "shortcuts": [
+    { "label": "下载", "target": "downloads" },
+    { "label": "桌面", "target": "desktop" },
+    { "label": "文档", "target": "documents" },
+    { "label": "此电脑", "target": "explorer" }
+  ],
+  "commands": [
+    {
+      "label": "打开快捷控制",
+      "action": "control"
+    }
+  ]
+}

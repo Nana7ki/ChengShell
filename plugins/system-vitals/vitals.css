@@ -1,0 +1,48 @@
+:root {
+  --mint: color-mix(in oklch, var(--cs-accent) 34%, #4aefd3);
+  --blue: color-mix(in oklch, var(--cs-accent) 48%, #a9b2ff);
+  --line: color-mix(in srgb, var(--cs-text) 11%, transparent);
+  font: 12px/1.4 "Segoe UI Variable", "Microsoft YaHei UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--cs-text);
+  user-select: none;
+}
+:root[data-mode=light] {
+  --mint: color-mix(in oklch, var(--cs-accent) 20%, #007c69);
+  --blue: color-mix(in oklch, var(--cs-accent) 30%, #4857c7);
+}
+body {
+  margin: 0; height: 100vh; box-sizing: border-box; padding: 16px 18px 12px;
+  display: grid; grid-template-rows: 22px 1fr 25%; overflow: hidden;
+  border-radius: var(--cs-radius);
+  background: radial-gradient(ellipse at 95% 110%, color-mix(in srgb, var(--mint) 14%, transparent), transparent 58%),
+              linear-gradient(130deg, #ffffff0d, transparent 60%);
+}
+header, main, aside div { display:flex; align-items:center }
+header { font-weight: 600; letter-spacing: 1.5px; gap: 8px }
+svg { fill:none; stroke-linejoin:round; stroke-linecap:round }
+header svg { width:19px; stroke:var(--mint); stroke-width:2 }
+#status { margin-left:auto; font-size:11px; letter-spacing:1px; opacity:.74 }
+#status.live::before {
+  display:inline-block; content:""; margin-right:7px; width:6px; height:6px; border-radius:50%;
+  background:var(--mint); box-shadow:0 0 8px var(--mint);
+}
+main { justify-content:space-between; gap:7px }
+section { position:relative; width:27%; aspect-ratio:1; color:var(--mint) }
+section svg { transform:rotate(-90deg); width:100%; display:block; stroke:var(--line); stroke-width:5 }
+section div { position:absolute; inset:0; display:grid; place-content:center; text-align:center; color:var(--cs-text) }
+.arc { stroke:currentColor; stroke-dasharray:100; stroke-dashoffset:100; transition:stroke-dashoffset .7s cubic-bezier(.2,.65,.35,1) }
+strong { font-size:17px; letter-spacing:-.4px; font-weight:600 }
+small { opacity:.75; font-size:10px; letter-spacing:1px }
+aside { width:40%; font-size:11px }
+aside div { gap:3px; padding:6px 0 }
+aside div:first-child { border-bottom:1px solid var(--line) }
+output { margin-left:auto; font-weight:600 }
+b { font-size:15px }
+#memory, #up b { color:var(--blue) }
+#down b { color:var(--mint) }
+.chart { width:100%; height:100%; stroke-width:1.8 }
+.grid { stroke:var(--line); stroke-width:1; stroke-dasharray:2 4 }
+#outbound { stroke:var(--blue) }
+#inbound { stroke:var(--mint) }
+@media (prefers-reduced-motion: reduce) { .arc { transition:none } }

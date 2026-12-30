@@ -1,0 +1,15 @@
+{
+  "id": "media-vinyl",
+  "name": "声场 · 黑胶唱片",
+  "version": 1,
+  "permissions": [
+    "media"
+  ],
+  "widget": {
+    "kind": "media",
+    "x": 56,
+    "y": 264,
+    "width": 344,
+    "height": 192
+  }
+}

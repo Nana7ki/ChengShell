@@ -1,0 +1,15 @@
+{
+  "id": "clock-calendar",
+  "name": "时序 · 农历时钟",
+  "version": 1,
+  "permissions": [
+    "calendar"
+  ],
+  "widget": {
+    "kind": "calendar",
+    "x": 56,
+    "y": 72,
+    "width": 344,
+    "height": 178
+  }
+}

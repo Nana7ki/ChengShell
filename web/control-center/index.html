@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; connect-src 'none'; frame-src 'none'">
+<link rel="stylesheet" href="../shared/glass.css"><link rel="stylesheet" href="./view.css">
+<script type="module" src="../shared/theme-engine.js"></script><script type="module" src="./view.js"></script></head>
+<body>
+<main class="glass" data-hit>
+<header class="between"><h1>控制中心</h1><div class="row"><button id="mode"></button><button data-send="hide" title="收起 · Esc"></button></div></header>
+<nav class="row"><button>外观</button><button>系统</button><button>灵动岛</button><button>组件</button></nav>
+<div class="scroll">
+<section>
+ <div class="between"><h2 data-icon="wall">壁纸取色</h2><button class="small" data-send="refreshWallpaper">刷新取色</button></div>
+ <div id="wallCard" class="row">
+  <img id="wash" alt="" hidden>
+  <img id="wallThumb" alt="当前壁纸" hidden>
+  <div class="flex">
+   <strong>跟随当前壁纸</strong>
+   <span id="color" class="small"></span>
+  </div>
+  <div class="swatches" title="壁纸主色、边缘色与正文色"><i></i><i></i><i></i></div>
+ </div>
+ <hr><h2 data-icon="glass">玻璃材质</h2><div id="material"></div>
+ <hr><h2 data-icon="layout">桌面布局</h2><div id="geometry"></div>
+ <div data-toggle="floating">圆润悬浮三段顶栏</div><div data-toggle="autoHide">智能避让 Dock（最大化时自动隐藏）</div>
+ <div data-toggle="reserveTopBar">顶部预留工作区（常驻不遮挡）</div>
+</section>
+<section class="system" hidden>
+ <div id="systemScroll">
+ <div id="connections">
+  <div class="between"><h2>网络与蓝牙</h2><button id="refreshWireless">刷新</button></div>
+  <div class="radios">
+   <div class="radio" data-kind="WiFi">
+    <div class="row"><strong class="flex">Wi-Fi</strong><button class="switch" disabled aria-label="Wi-Fi 开关"></button></div>
+    <span class="radioState ell">正在读取…</span><button class="manageRadio">连接网络</button>
+   </div>
+   <div class="radio" data-kind="Bluetooth">
+    <div class="row"><strong class="flex">蓝牙</strong><button class="switch" disabled aria-label="蓝牙开关"></button></div>
+    <span class="radioState ell">正在读取…</span><button class="manageRadio">管理设备</button>
+   </div>
+  </div>
+  <div id="paired" hidden></div>
+  <div id="radioNote" role="status" hidden></div>
+ </div>
+ <hr><h2 data-icon="audio">声音与显示</h2>
+ <select id="output" aria-label="声音输出设备"><option>无可用输出</option></select>
+ <div class="row"><button data-send="mute" id="mute">静音</button><input id="volume" type="range" class="flex" aria-label="系统音量"><span id="vol"></span></div>
+ <label class="row"><span>屏幕亮度</span><input type="range" class="flex" id="brightness" disabled><span id="bright">不可用</span></label>
+ <hr><h2 data-icon="desktop">桌面接管</h2><div data-toggle="replace">替代 Windows 任务栏</div>
+ <div data-toggle="hideDesktopIcons">隐藏原生桌面图标（退出自动还原）</div>
+ <div data-toggle="suppressNativeToasts">接管系统弹窗（隐藏右下角原生通知）</div>
+ <p id="guard"></p>
+ <hr>
+ <div class="between"><h2 data-icon="pins">固定应用到 Dock</h2><button class="small" data-send="choosePin" title="为绿色便携软件手动选择 exe 或 lnk">浏览文件…</button></div>
+ <div id="pinManager">
+  <input id="pinSearch" type="search" placeholder="搜索本机应用（如 微信、QQ、终端、Edge）…" maxlength="64">
+  <div id="pinApps"></div>
+ </div>
+ </div>
+ <button class="wide" data-command="restore">还原并退出　Ctrl + Alt + R</button>
+</section>
+<section class="notices" hidden>
+ <div class="between"><h2 data-icon="inbox">通知管理</h2><span id="queued" aria-live="polite"></span></div>
+ <div id="session"></div>
+ <div class="source row" id="quiet"><span class="flex">全局免打扰</span></div>
+ <p class="policyHelp" aria-live="polite"></p>
+ <div id="channels"></div>
+ <p class="legend">仅未读会保留消息和红点。屏蔽后不再接收新消息。</p>
+ <button class="windowsLink" data-send="notifications">Windows 通知设置 ↗</button>
+</section>
+<section class="widgets" hidden>
+ <div data-toggle="plugins">桌面小组件与搜索扩展</div>
+ <div data-toggle="widgetsLocked">锁定桌面组件位置（非按钮区穿透）</div><hr>
+ <div id="plugins"></div><div class="row"><button data-send="reset">重置位置</button><button data-command="reload">重载插件</button></div>
+ <p>拖动卡片空白处，松手吸附到网格。右键锁定后，空白处可点击穿透。右键时钟页签可解锁。</p>
+ <p>点击页签、滚动或轻扫，切换时钟、月历与专注。</p>
+</section></div>
+<footer class="between"><span>清澄桌面</span><span>Alt + C</span></footer>
+</main></body></html>

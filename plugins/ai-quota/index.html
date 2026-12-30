@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>额度 · AI 订阅</title>
+  <link rel="stylesheet" href="quota.css">
+  <script defer src="quota.js"></script>
+</head>
+<body>
+  <header>
+    <div class="title">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2M17 3h4v4"/></svg>
+      <span>AI 订阅额度</span>
+    </div>
+    <div class="tools">
+      <span id="updated">同步中…</span>
+      <button id="refresh" title="立即刷新额度" aria-label="立即刷新额度">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 10a8.25 8.25 0 0 1 14-3.83L20 8m0-5v5h-5"/>
+          <path transform="rotate(180 12 12)" d="M4 10a8.25 8.25 0 0 1 14-3.83L20 8m0-5v5h-5"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+  <main id="stage">
+    <div id="grid"></div>
+    <aside id="detail" aria-live="polite" aria-hidden="true"></aside>
+  </main>
+</body>
+</html>
