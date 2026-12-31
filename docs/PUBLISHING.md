@@ -1,6 +1,6 @@
 # 在新目录准备公开源码
 
-**只分发当前工作区的已审文件。** 旧仓库中的提交、作者、邮箱、分支、标签、远端和 reflog 不属于新源码。若工作区尚未提交，直接归档 HEAD 会遗漏当前修改。
+**原仓及其历史永久留在本机。** 本机专用的桌面角色扩展及其代码、图像和设置不得进入 GitHub 或任何公开包。请勿推送原仓、复制整个工作树、上传本机编译目录或直接分发 Git 归档。历史提交也含本机实现。只有经下列流程导出的独立快照才适合进一步复核。
 
 在原仓库根目录运行下面的命令，选择一个尚不存在的同级目录。
 
@@ -12,7 +12,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Export failed' }
 if (Test-Path -LiteralPath "$dest\.git") { throw 'Unexpected Git metadata' }
 ```
 
-导出脚本枚举 Git 索引和未忽略的新文件，读取磁盘上的当前内容，跳过已删除的旧文件。输出必须是全新目录。复制后再检查清单、内容和文件哈希。额外敏感词可在原仓库 `.local/private-terms.txt` 逐行添加。检查覆盖常见凭据、联系方式、绝对盘符、私有目录和预览 PNG 元数据。它不能识别图像像素中的隐私或所有自然语言暗示，发布前仍需逐图复核。
+## 核对导出边界
+
+审计、导出和打包使用同一份内存快照。脚本枚举 Git 索引和未忽略的新文件，检查磁盘上的当前内容。输出目录必须是新目录。写出前会剥离声明的本机内容，写出后逐项复查文件名、内容和哈希。额外敏感词可在原仓库 `.local/private-terms.txt` 逐行添加。审计中的 0 违规指公开快照，原仓仍有本机实现。
+
+- 本机 `.gitattributes` 每行精确声明一个受限文件。`export-ignore` 会从 Git 归档整份移除这些文件，归档可能无法构建。`cs-local` 表示整个文件留在本机，`cs-local=N` 表示混合文件应有 N 段本机内容。
+- 混合源码用 `local` 起止注释成对划界。新增调用时同步更新段数。不得嵌套、跨文件或标记无关代码。控制中心的备用公开安全策略只能收紧资源来源。缺失文件、遗漏标记、数量不符或独立复审仍检出本机内容时停止导出。
+- 新增网页资源、插件文件或替换预览图前，先检查来源和图像内容，再更新 `scripts/public-files.ps1` 的允许清单或图像哈希。请勿把本机实拍当作公开预览图。自动检查无法判断任意像素或自然语言里的隐私。
+- 在干净快照中复跑 `build.ps1` 和 `node tests/ui.mjs`。公开控制中心应为四页。未初始化 Git 时请先审计，再构建，以免把构建产物当成新源码。
 
 ## 只在新目录初始化
 
@@ -38,7 +45,7 @@ git remote -v
 
 ## 便携版
 
-在检出的新仓库中，安装 x64 .NET 8 SDK，再执行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-release.ps1`。脚本在隔离目录内重新发布 Host 和 Watchdog，复核 ZIP 的全部解压文件以及三个入口。只将 `release/` 中的 ZIP 和 `SHA256SUMS.txt` 作为附件。不要上传工作目录。
+在检出的新仓库中，安装 x64 .NET 8 SDK，再执行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-release.ps1`。脚本从已审快照重新编译 Host 和 Watchdog，入包前和解压后复核网页资源哈希、运行时文件类型、托管程序集标识与字符串，并验证三个入口。只将 `release/` 中的 ZIP 和 `SHA256SUMS.txt` 作为附件。不要上传工作目录。
 
 ```powershell
 $zip = '.\release\ChengShell-v0.1.0-win-x64.zip'

@@ -175,6 +175,13 @@ public sealed class Inbox
         entries.RemoveAll(e=>selected.Contains(e.Key));
     }
     public void Read(Source source) => entries.RemoveAll(e=>e.Item.Source==source);
+    public bool ClearAll()
+    {
+        if(entries.Count==0) return false;
+        entries.Clear();
+        UpdatedKey=0;
+        return true;
+    }
     public void Dismiss(int index)
     {
         if ((uint)index<entries.Count) entries.RemoveAt(index);

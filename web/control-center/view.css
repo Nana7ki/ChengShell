@@ -66,10 +66,10 @@ p{line-height:1.7;margin:10px 0}
 .source .small{display:block;font-size:11px;line-height:1.4;white-space:nowrap}
 .source strong{display:block;font-size:13px}
 .source .count.busy{font-size:11px;text-align:center;border-radius:12px;padding:2px 5px;background:var(--halo)}
-.modes{display:flex;gap:1px;padding:3px;border-radius:13px;box-shadow:inset 0 0 0 1px var(--line);background:var(--well)}
-.modes button{font-size:12px;background:none;padding:6px 9px;color:var(--muted);border-radius:10px}
-.modes button:hover{background:var(--well)}
-.modes button[aria-pressed=true]{background:var(--cs-accent);color:var(--cs-ink)}
+.modes,.segModes{display:flex;gap:1px;padding:3px;border-radius:13px;box-shadow:inset 0 0 0 1px var(--line);background:var(--well)}
+.modes button,.segModes button{font-size:12px;background:none;padding:6px 9px;color:var(--muted);border-radius:10px}
+.modes button:hover,.segModes button:hover{background:var(--well)}
+.modes button[aria-pressed=true],.segModes button[aria-pressed=true]{background:var(--cs-accent);color:var(--cs-ink)}
 .modes [data-mode=Blocked][aria-pressed=true]{color:var(--cs-text);background:color-mix(in srgb,#ff7482 28%,var(--well))}
 .windowsLink{padding:6px 0;font-size:12px;background:none;color:var(--muted)}
 .plugin{margin-bottom:9px}
@@ -118,3 +118,6 @@ p{line-height:1.7;margin:10px 0}
 #paired [data-connected=true]:before{background:var(--cs-accent);box-shadow:0 0 5px var(--halo)}
 #paired [data-connected=true]{color:var(--cs-text)}
 #radioNote{padding:6px 3px 0;color:var(--muted);font-size:12px}
+
+.segRow{display:flex;align-items:center;justify-content:space-between;min-height:40px;gap:12px}
+#stageGeo{margin-top:2px}

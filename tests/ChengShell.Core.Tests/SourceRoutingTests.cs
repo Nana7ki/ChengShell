@@ -106,6 +106,67 @@ public class SourceRoutingTests
         Assert.Equal(ActivationResult.Ambiguous,await SourceRouting.Wake(()=>Task.FromResult(true),
             ()=>throw new InvalidOperationException(),()=>[],_=>false,()=>Task.FromResult(ActivationResult.Ambiguous)));
     }
+
+    [Fact]
+    public void ForegroundFocusClearsUnboundAndMatchedUnreadButPreservesOtherVisibleWindow()
+    {
+        var inbox=new Inbox();
+        var main=Window(20);
+        var chat=Window(21);
+        Assert.True(inbox.Push(new(Source.QQ,Channel.Toast,"QQ","无句柄弹窗",0),10));
+        long unboundKey=inbox.UpdatedKey;
+        Assert.True(inbox.Push(new(Source.QQ,Channel.Flash,"QQ","主窗闪烁",20),2000));
+        long mainKey=inbox.UpdatedKey;
+        Assert.True(inbox.Push(new(Source.QQ,Channel.Flash,"QQ","聊天窗闪烁",21),4000));
+        long chatKey=inbox.UpdatedKey;
+        var bindings=new Dictionary<long,AppWindow>{{mainKey,main},{chatKey,chat}};
+
+        // Focusing chat while main is also visible clears unbound toast + chat's own flash, keeping main's flash.
+        var cleared=SourceRouting.ConfirmForeground(inbox,chat,[main,chat],bindings);
+        Assert.Equal([unboundKey,chatKey],cleared);
+        inbox.ReadActivated(cleared);
+        Assert.Equal([mainKey],inbox.Keys);
+
+        // Minimized window never clears unread.
+        Assert.Empty(SourceRouting.ConfirmForeground(inbox,main with {Minimized=true},[main,chat],bindings));
+
+        // Once main closes, focusing chat retires main's stale flash too.
+        var stale=SourceRouting.ConfirmForeground(inbox,chat,[chat],bindings);
+        Assert.Equal([mainKey],stale);
+        inbox.ReadActivated(stale);
+        Assert.Empty(inbox.Items);
+    }
+
+    [Fact]
+    public void InboxClearAllEmptiesEverySourceAndAllowsNewNotices()
+    {
+        var inbox=new Inbox();
+        Assert.False(inbox.ClearAll());
+        Assert.True(inbox.Push(new(Source.QQ,Channel.Toast,"QQ","第一条"),10));
+        Assert.True(inbox.Push(new(Source.Weixin,Channel.Toast,"微信","第二条"),20));
+        Assert.Equal(2,inbox.Items.Length);
+        Assert.True(inbox.ClearAll());
+        Assert.Empty(inbox.Items);
+        Assert.Empty(inbox.Keys);
+        Assert.Equal(0,inbox.UpdatedKey);
+        Assert.False(inbox.ClearAll());
+        Assert.True(inbox.Push(new(Source.QQ,Channel.Toast,"QQ","新消息"),30));
+        Assert.Single(inbox.Items);
+    }
+
+    [Theory]
+    [InlineData(0x0409,false,false,0,"英")]
+    [InlineData(0x0804,true,true,0x0401,"中")]
+    [InlineData(0x0804,true,true,0x0400,"英")]
+    [InlineData(0x0804,true,false,0x0401,"英")]
+    [InlineData(0x0804,false,false,0,"中")]
+    [InlineData(0x0411,true,true,0x0001,"日")]
+    [InlineData(0x0411,true,true,0x0000,"英")]
+    [InlineData(0,false,false,0,"—")]
+    public void FormatInputDetectsRealImeChineseAndEnglishStates(int langId,bool queried,bool open,long conv,string expected)
+    {
+        Assert.Equal(expected,Desktop.FormatInput(langId,queried,open,conv));
+    }
 }
 
 public class TrayTests(ITestOutputHelper log)

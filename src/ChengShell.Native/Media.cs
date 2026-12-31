@@ -124,13 +124,19 @@ public static class Audio
         using var d=e.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia);
         return d.AudioMeterInformation.MasterPeakValue;
     }
-    public static void Volume(int? level)
+    public static (int Volume,bool Muted) Volume(int? level)
     {
         using var e=new MMDeviceEnumerator();
         using var d=e.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia);
         var v=d.AudioEndpointVolume;
-        if(level.HasValue) v.MasterVolumeLevelScalar=Math.Clamp(level.Value,0,100)/100f;
+        if(level.HasValue)
+        {
+            int clamped=Math.Clamp(level.Value,0,100);
+            v.MasterVolumeLevelScalar=clamped/100f;
+            if(clamped>0 && v.Mute) v.Mute=false;
+        }
         else v.Mute=!v.Mute;
+        return ((int)Math.Round(100*v.MasterVolumeLevelScalar),v.Mute);
     }
     public static void Select(string id)
     {

@@ -16,6 +16,8 @@ namespace ChengShell.Host;
 internal class Surface(string name,bool passive) : Window
 {
     public string View {get;}=name;
+    internal CatalogIcons? Catalog {get;set;}
+    internal string IconRef(string value)=>Catalog?.Reference(value)??value;
     public nint Handle {get;private set;}
     public int BackdropResult {get;private set;}
     public bool Attached {get;protected set;}
@@ -99,7 +101,11 @@ internal class Surface(string name,bool passive) : Window
                 };
             }
         }
-        else browser.SetVirtualHostNameToFolderMapping("chengshell.local",Path.Combine(root,"web"),CoreWebView2HostResourceAccessKind.DenyCors);
+        else
+        {
+            browser.SetVirtualHostNameToFolderMapping("chengshell.local",Path.Combine(root,"web"),CoreWebView2HostResourceAccessKind.DenyCors);
+
+        }
         string uri=$"https://chengshell.local/{View}/index.html";
         browser.NavigationStarting+=(_,e)=>e.Cancel=e.Uri!=uri;
         browser.NewWindowRequested+=(_,e)=>e.Handled=true;
@@ -115,6 +121,11 @@ internal class Surface(string name,bool passive) : Window
                 switch(msg.GetProperty("type").GetString())
                 {
                     case "ready": ready.TrySetResult(); break;
+                    case "catalogIcon" when Catalog!=null && View is "launcher" or "control-center":
+                        if(msg.TryGetProperty("value",out var index) && index.ValueKind==JsonValueKind.Number &&
+                            index.TryGetInt32(out int id))
+                            Send("catalogImage",new {id,png=Catalog.Lookup(id)});
+                        break;
                     case "region":
                         var value=msg.GetProperty("value");
                         ApplyRegion(value.GetProperty("hit").Deserialize<double[][]>()??[],
@@ -273,10 +284,13 @@ internal class Surface(string name,bool passive) : Window
         // At max settings allow 64*2 + spring overshoot, shelf insets,
         // 168 DIP of preview, and headroom. Only DOM hit regions are exposed.
         const double dockHeight=400;
+        var stageSpan=this is StageWindow sw ? Math.Min(w,Math.Max(320,sw.StageWidth+196)) : 406d;
+        var stageLeft=this is StageWindow sw2 && sw2.RightSide ? Math.Max(0,w-stageSpan) : 0d;
         var box=View switch
         {
             "topbar-island"=>(0d,0d,w,288d),
             "dock"=>(0d,bottom-dockHeight,w,dockHeight),
+            "stage"=>(stageLeft,0d,stageSpan,h),
             "control-center"=>(w-420,48d,408d,Math.Min(808,bottom-68)),
             "launcher"=>((w-Math.Min(w-40,710))/2,Math.Max(50,(bottom-522)/2.4),Math.Min(w-40,710),Math.Min(522,bottom-90)),
             _=>(0d,0d,w,h)
@@ -305,19 +319,51 @@ internal class Surface(string name,bool passive) : Window
             if(!a[i].AsSpan().SequenceEqual(b[i])) return false;
         return true;
     }
+    ChengShell.Native.Rect? foregroundBounds;
+
+    public void ClearForeground(ChengShell.Native.Rect? bounds)
+    {
+        if(Nullable.Equals(foregroundBounds,bounds)) return;
+        if(!IsVisible){foregroundBounds=bounds;return;}
+        var previousHit=Unobstructed(hitClip);
+        var previousGlass=Unobstructed(glassClip);
+        foregroundBounds=bounds;
+        // A transient dialog can move dozens of times without crossing a
+        // single control. Only rebuild the native regions that actually change.
+        var hit=Unobstructed(hitClip);
+        var material=Unobstructed(glassClip);
+        if(!SameRects(previousHit,hit))
+        {
+            Desktop.Clip(Handle,Scale,hit);
+            HitClipCalls++;
+        }
+        if(!SameRects(previousGlass,material)) glass?.Update(Scale,material);
+    }
+
+    // Move whole controls out of the way. Cutting a hole through a button
+    // would leave a fragment visible above a modal dialog.
+    double[][] Unobstructed(double[][] regions)
+    {
+        if(foregroundBounds is not {} b || !Desktop.GetWindowRect(Handle,out var w)) return regions;
+        double scale=Scale;
+        return regions.Where(r=>r.Length==5 &&
+            (w.Left+(r[0]+r[2])*scale<=b.Left-4 || w.Left+r[0]*scale>=b.Right+4 ||
+             w.Top+(r[1]+r[3])*scale<=b.Top-4 || w.Top+r[1]*scale>=b.Bottom+4)).ToArray();
+    }
+
     void ApplyRegion(double[][] hit,double[][] glass,bool force=false)
     {
         if(this is DesktopWidgetsWindow) SyncVisualHost(!SameRects(hit,glass));
         if(force || !SameRects(hitClip,hit))
         {
             hitClip=hit;
-            Desktop.Clip(Handle,Scale,hit);
+            Desktop.Clip(Handle,Scale,Unobstructed(hit));
             HitClipCalls++;
         }
         if(force || !SameRects(glassClip,glass))
         {
             glassClip=glass;
-            this.glass?.Update(Scale,glass);
+            this.glass?.Update(Scale,Unobstructed(glass));
         }
     }
     public void Present(bool activate=true)
@@ -377,8 +423,14 @@ internal class Surface(string name,bool passive) : Window
 }
 internal sealed class TopBarIslandWindow() : Surface("topbar-island",true);
 internal sealed class DockWindow() : Surface("dock",true);
+internal sealed class StageWindow() : Surface("stage",true)
+{
+    public bool RightSide {get;set;}
+    public double StageWidth {get;set;}=252;
+}
 internal sealed class ControlCenterWindow() : Surface("control-center",false);
 internal sealed class LauncherWindow() : Surface("launcher",false);
+
 internal sealed class DesktopWidgetsWindow() : Surface("desktop-widgets",true)
 {
     public PluginSite Site {get;}=new();

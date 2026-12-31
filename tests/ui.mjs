@@ -7,6 +7,7 @@ import {once} from 'node:events'
 import {join,resolve} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
 import {badgeAnchor} from '../web/dock/badge.js'
+import {verifyStageInteractions} from './stage-ui.mjs'
 
 const root=resolve(import.meta.dirname,'..')
 const source=file=>readFileSync(join(root,file),'utf8')
@@ -99,7 +100,7 @@ try{
    const plugin=url.hostname==='plugins.chengshell.local'
    const file=(plugin?'plugins/':'')+url.pathname.slice(1)
    const type={js:'text/javascript',css:'text/css',svg:'image/svg+xml',html:'text/html'}[file.split('.').at(-1)]
-   if(!type||!plugin&&url.hostname!=='chengshell.local'||!/^((desktop-widgets|dock|launcher|control-center|topbar-island|shared)|plugins\/(ai-quota|system-vitals))\/[\w.-]+$/.test(file)){
+   if(!type||!plugin&&url.hostname!=='chengshell.local'||!/^((desktop-widgets|dock|launcher|control-center|topbar-island|stage|shared)|plugins\/(ai-quota|system-vitals))\/[\w.-]+$/.test(file)){
     void send('Fetch.failRequest',{requestId,errorReason:'BlockedByClient'},m.sessionId)
    }else{
     const api=plugin&&file.endsWith('.html')?'<!doctype html><meta charset=utf-8><script>'+source('src/ChengShell.Host/WidgetApi.js')+'</script>':''
@@ -192,6 +193,9 @@ try{
  await check('reset detail fallback',`q('.meta').textContent.includes('周刷新 02-12 18:00')&&!q('#refresh').disabled`)
 
  await open('control-center',408,652)
+ await run("host('shortcuts',{panel:'Alt + C',stage:'Alt + Shift + A'})")
+ await check('control center shows the actual workbench shortcut',`q('[data-toggle=stageEnabled]').textContent.includes('Alt + Shift + A')&&
+  q('[data-toggle=stageEnabled] button').ariaLabel.includes('Alt + Shift + A')`)
  await run(`styleView();host('focusState',{phase:'Ready',minutes:25,remainingMs:1500000});q('nav button:nth-child(3)').click()`)
  await wait(310)
  await check('panel fits with no diagnostic controls',`!q('#tests,#permission,#sessions')&&
@@ -250,12 +254,78 @@ try{
  await check('restore visible in normal system panel',fitsSystem)
 
  await open('topbar-island',1280,288)
+ await run(`styleView();host('stageToggle',{enabled:true,expanded:true,canWiden:true,wide:false})`)
+ await check('wide view is opt-in and does not replace the fold button',`
+  q('#stageBtn')?.offsetWidth>0 && q('#wideStage')?.offsetWidth>0 &&
+  q('#wideStage').getAttribute('aria-pressed')==='false' && q('#wideStage').title.includes('扩宽')`)
+ await run(`q('#wideStage').click();host('stageToggle',{enabled:true,expanded:true,canWiden:true,wide:true})`)
+ await check('wide control sends one command and exposes a way back',`
+  last('command')==='wideStage' && q('#wideStage').getAttribute('aria-pressed')==='true' &&
+  q('#wideStage').title.includes('恢复') && q('#wideStage').getBoundingClientRect().right<=q('#left').getBoundingClientRect().right`)
+ await run(`window.groupMembers=[{id:1,instance:100},{id:2,instance:101},{id:3,instance:102}]
+  host('focus','超长的应用程序与窗口标题会持续占据顶栏的空间')
+  host('stageGroup',{active:true,members:groupMembers});q('#topGroup').click()`)
+ await check('wide split can return directly to one window',`
+  q('#topGroup').title==='回到单窗' && last('topGroup').active && last('topGroup').members[2].instance===102`)
+ await run(`host('stageGroup',{active:false,members:groupMembers});q('#topGroup').click()`)
+ await check('wide mode can recall the last group in original order',`
+  q('#topGroup').title==='回到三窗' && !last('topGroup').active &&
+  last('topGroup').members.map(k=>k.id).join(',')==='1,2,3'`)
+ for(const width of [1536,1280,1081,1024,941,900,820,768,720]){
+  await size(width,288)
+  await check('top group and wide controls fit at '+width,`
+   q('#topGroup').offsetWidth>=22 &&
+   q('#topGroup').getBoundingClientRect().right<=q('#left').getBoundingClientRect().right &&
+   q('#topGroup').getBoundingClientRect().left>=q('#wideStage').getBoundingClientRect().right &&
+   q('#topGroup').getBoundingClientRect().right<q('#island').getBoundingClientRect().left`)
+ }
+ await size(1280,288)
+ await run(`host('stageToggle',{enabled:true,expanded:true,canWiden:true,wide:false})`)
+ await check('normal layouts avoid duplicate group controls',`q('#topGroup').hidden`)
+ await run(`host('stageGroup',{active:false,offer:true,members:groupMembers.slice(0,2)})`)
+ await check('denied foreground offers one explicit return even in normal mode',`
+  !q('#topGroup').hidden && q('#topGroup').title==='回到双窗'`)
+ await run(`host('stageGroup',{active:false,offer:true,members:[]})`)
+ await check('destroying a member clears the return control',`q('#topGroup').hidden`)
+ await run(`host('focus','桌面');host('stageToggle',{enabled:true,expanded:false,canWiden:false,wide:false})`)
+ await check('folded and coexist modes do not offer unavailable widening',`
+  q('#wideStage').hidden && q('#stageBtn').offsetWidth>0`)
  await run(`styleView();host('dodge',{top:true})`)
  await wait(450)
  await check('hidden header has no native hit or glass',`!last('region').hit.length&&!last('region').glass.length`)
  // The native sampler's six acquisition paths are covered by EdgeRevealTests.
  // Replay the same dodge packets here and traverse the gap in CSS pixels.
- await run("host('stats',{wifi:true,online:true,input:'ZH',up:1230,down:8074,battery:83});host('sound',{volume:55})")
+ await run("host('stats',{wifi:true,online:true,input:'中',up:1230,down:8074,battery:83,charging:true,ac:true});host('sound',{volume:55,muted:false})")
+ await check('top bar battery shows visible percentage and charging bolt',`(()=>{
+  const p=q('#power'),pct=q('#power .pct'),bolt=q('#power .bolt')
+  return !p.hidden&&p.dataset.state==='charging'&&pct.textContent==='83%'&&!bolt.hidden&&
+   p.getBoundingClientRect().right<=q('#right').getBoundingClientRect().right
+ })()`)
+ await run("host('stats',{wifi:true,online:true,input:'中',up:1230,down:8074,battery:100,charging:false,ac:true});host('input','英')")
+ await check('top bar shows AC power bolt at 100% and switches IME indicator to English',`
+  q('#power').dataset.state==='ac'&&!q('#power .bolt').hidden&&q('#power .pct').textContent==='100%'&&
+  q('#input').textContent==='英'&&q('#input').dataset.lang==='en'`)
+ await run("host('input','中')")
+ await check('top bar switches IME indicator back to Chinese',`q('#input').textContent==='中'&&q('#input').dataset.lang==='zh'`)
+ await run("q('#sound').click()")
+ await wait(80)
+ await check('sound button opens interactive volume popover inside hit region',`(()=>{
+  const pop=q('#volPop'),r=pop.getBoundingClientRect(),isl=q('#island').getBoundingClientRect()
+  return !pop.hidden&&q('#sound').getAttribute('aria-expanded')==='true'&&
+   clickable(q('#volRange'))&&clickable(q('#volMute'))&&r.right<=innerWidth&&r.left>=isl.right
+ })()`)
+ await run("const r=q('#volRange');r.value='72';r.dispatchEvent(new Event('input'))")
+ await check('volume slider sends volume and updates readout',`last('volume')===72&&q('#volPct').textContent==='72%'`)
+ await run("q('#volMute').click()")
+ await check('volume popover mute button sends mute',`messages.at(-1).type==='mute'`)
+ await run("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+ await wait(60)
+ await check('escape closes volume popover and releases its hit region',`q('#volPop').hidden&&q('#sound').getAttribute('aria-expanded')==='false'`)
+ await run("q('#sound').dispatchEvent(new WheelEvent('wheel',{deltaY:-120,cancelable:true}))")
+ await wait(60)
+ await check('scrolling on sound icon steps volume up and reveals readout',`last('volume')===77&&!q('#volPop').hidden&&q('#volPct').textContent==='77%'`)
+ await run("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+ await wait(60)
  async function traverse(upper,position){
   const selector=upper?['#left','#island','#right'][position]:'#shelf'
   const surface=upper?'#strip':'#shelf'
@@ -362,6 +432,16 @@ try{
  await screenshot('qq-notice')
  await run("q('#open').click()")
  await check('QQ direct route passes notification identity without consuming unread',"last('notice').key===305&&last('notice').action==='open'&&q('#quiet b').textContent==='1'")
+ await run("host('inbox',{items:[{source:'QQ',title:'讨论',body:'新消息一',window:101},{source:'Weixin',title:'文件',body:'新消息二',window:102}],keys:[305,306],updated:306,reveal:true});mouse('#island','mouseenter')")
+ await wait(440)
+ await check('island clear-all button fits inside detail header and dispatches clearAll',`(()=>{
+  const btn=q('#clearAll'),det=q('#detail').getBoundingClientRect(),br=btn.getBoundingClientRect()
+  const fits=!btn.hidden&&br.width>0&&br.right<=det.right&&clickable(btn)
+  btn.click()
+  return fits&&last('notice')?.action==='clearAll'&&!q('#island').classList.contains('live')
+ })()`)
+ await run("host('inbox',{items:[],keys:[],reveal:false});mouse('#island','mouseleave')")
+ await wait(450)
  await open('dock',1000,400)
  await run(`styleView();host('pins',[{name:'QQ',source:'QQ',target:'QQ.exe'}]);host('unread',['QQ']);host('dodge',{bottom:true})`)
  await wait(460)
@@ -407,6 +487,19 @@ try{
  await wait(100)
  await check('Dock context menu reflects launcher home pinned state',`q('#preview [data-action="launcher-pin"]').getAttribute('aria-pressed')==='true'&&q('#preview [data-action="launcher-pin"]').textContent.includes('移出启动台')&&q('#preview [data-action="dock-pin"]').textContent.includes('取消固定')`)
 
+ await run(`window.openSample=(title)=>{
+   host('windows',[{name:'QQ',source:'QQ',title,id:112,instance:123,target:'QQ.exe'}])
+   all('.tile')[1].dispatchEvent(new MouseEvent('contextmenu'))
+  }
+  openSample('工作底稿名')`)
+ await check('daily Dock keeps the window title and native tooltip',
+  `q('#preview .row.flex .ell').textContent==='工作底稿名'&&q('#preview .row.flex').title.includes('工作底稿名')`)
+ await run("host('privateCapture',true)")
+ await check('self-check removes live text even from already open previews',
+  `q('#preview .row.flex .ell').textContent==='已隐藏标题'&&!q('#preview').outerHTML.includes('工作底稿名')`)
+ await run("openSample('更新后的底稿名')")
+ await check('self-check redaction survives a window list refresh and title change',
+  `!q('#preview').outerHTML.includes('更新后的底稿名')&&q('#preview .row.flex .ell').textContent==='已隐藏标题'&&!q('#preview .row.flex').title`)
  await open('launcher',710,522)
  await run(`styleView();host('show',true)
  window.rows=[{name:'文件资源管理器',target:'explorer.exe',pinned:true,detail:'已固定'},
@@ -423,6 +516,101 @@ try{
  await check('keyboard reaches real tile key',`last('run').key==='1'`)
  await run("key('Tab');key('ArrowDown');key('Enter');host('results',{rows:[],requestId:1});rows=[rows[3],{...rows[3],key:'target2'}];results()")
  await check('queued Tab Down Enter and stale response',`q('#shortcuts').hidden&&last('search').scope==='windows'&&last('run').key==='target2'`)
+
+ await run(`window.testIcon=document.createElement('canvas').toDataURL()
+  window.entries=Array.from({length:2},(_,i)=>({name:'工具 '+i,kind:'应用',key:'i'+i,icon:'icon:8'}))
+  window.sendTestIcons=()=>{
+   q('input').value='工具'
+   q('input').dispatchEvent(new Event('input'))
+   host('results',{requestId:last('search').requestId,rows:entries})
+  }
+  sendTestIcons()`)
+ await wait(200)
+ await check('two visible uses of an indexed icon request one local image',
+  `messages.filter(m=>m.type==='catalogIcon'&&m.value===8).length===1&&all('#results img.app-icon').length===2&&
+   all('#results img.app-icon').every(el=>!el.hasAttribute('src'))`)
+ await run(`host('catalogImage',{id:8,png:testIcon})`)
+ await wait(100)
+ await check('one response fills both live rows without relayout',
+  `all('#results img.app-icon').length===2&&all('#results img.app-icon').every(i=>i.naturalWidth>0&&i.src===testIcon)`)
+ await run(`sendTestIcons()`)
+ await wait(90)
+ await check('re-rendering the same results does not fetch the same bytes twice',
+  `all('#results img.app-icon').length===2&&all('#results img.app-icon').every(i=>i.src===testIcon)&&messages.filter(m=>m.type==='catalogIcon').length===1`)
+ await run(`entries=[{...entries[0],icon:'icon:9'}];sendTestIcons()`)
+ await wait(90)
+ await run(`host('catalogImage',{id:9,png:null})`)
+ await check('unavailable icon turns into a local fallback without a network request',`!!q('#results .app-icon.fallback')`)
+
+ await open('stage',448,960)
+ await run(`styleView({dark:true,stageEnabled:true,stagePinned:true,stageSide:'left',stageWidth:252})
+  const sampleThumb=c=>\`data:image/svg+xml,\${encodeURIComponent(\`<svg xmlns='http://www.w3.org/2000/svg' width='320' height='200'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='\${c[0]}'/><stop offset='100%' stop-color='\${c[1]}'/></linearGradient></defs><rect width='320' height='200' fill='url(#g)'/><rect x='14' y='16' width='120' height='14' rx='7' fill='#ffffff55'/><rect x='14' y='44' width='220' height='10' rx='5' fill='#ffffff33'/><rect x='14' y='64' width='180' height='10' rx='5' fill='#ffffff26'/><rect x='14' y='96' width='292' height='84' rx='12' fill='#00000028'/></svg>\`)}\`
+  host('stageConfig',{enabled:true,pinned:true,side:'left',width:252,collapsed:false,railBounds:{left:18,top:52,width:252,height:890,frameRadius:12,outerRadius:22}})
+  window.initialStage={
+   main:{id:101,instance:1,name:'Edge 浏览器',title:'清澄工作区',icon:'',source:null,minimized:false,unreadCount:0,trayOnly:false},
+   cards:[
+    {id:102,instance:2,name:'Antigravity',title:'ChengShell_Stage_Sidebar_SuperLongUnbreakableWindowTitle_Verification_Test_20261231_PixelExactAlignment',icon:'',source:'QQ',minimized:false,unreadCount:3,trayOnly:false},
+    {id:103,instance:3,name:'微信',title:'文件传输助手：新版壁纸确认',icon:'',source:'Weixin',minimized:false,unreadCount:1,trayOnly:false},
+    {id:104,instance:4,name:'Edge',title:'Bilibili · 实时活帧预览',icon:'',source:null,minimized:false,unreadCount:0,trayOnly:false},
+    {id:105,instance:5,name:'文件资源管理器',title:'ChengShell - 文件资源管理器',icon:'',source:null,minimized:false,unreadCount:0,trayOnly:false}
+   ],
+   overflowCount:2,page:0,pageCount:2
+  }
+  host('stageState',initialStage)
+  window.initialThumbs=[
+   {id:102,instance:2,dataUrl:sampleThumb(['#254b8c','#142445']),live:true},
+   {id:103,instance:3,dataUrl:sampleThumb(['#1b5e4b','#0f2d28']),live:true},
+   {id:104,instance:4,dataUrl:sampleThumb(['#26243d','#141320']),live:true},
+   {id:105,instance:5,dataUrl:sampleThumb(['#5a4228','#2a1f14']),live:true}
+  ]
+  host('stageThumbs',initialThumbs)`)
+ await wait(260)
+ await check('stage sidebar renders 4 aligned titled live cards without horizontal overflow, atomic naming, or bottom occlusion',`(()=>{
+  const shell=q('#stageShell').getBoundingClientRect()
+  const head=q('#railHead').getBoundingClientRect()
+  const cards=all('.atomCard').map(c=>c.getBoundingClientRect())
+  return cards.length===4 &&
+   cards.every(c=>Math.abs(c.width-shell.width)<=1 && c.right<=shell.right+0.5) &&
+   all('.atomCard').every(clickable) &&
+   all('.cardBar').length===4 &&
+   all('.appChip').length===0 &&
+   q('.cardTitle').textContent.includes('Antigravity · ChengShell') &&
+   q('.unreadBadge').textContent==='3' &&
+   !document.body.textContent.includes('实时准备中') &&
+   !document.body.textContent.includes('原子工作台') &&
+   Math.abs(head.top-shell.top)<=1 &&
+   Math.abs(cards[3].bottom-shell.bottom)<=1.5 &&
+   q('#pageBtn').getBoundingClientRect().height<=26 &&
+   !last('region').hit.some(r=>inside(r,340,450))
+ })()`)
+ await screenshot('stage-dark')
+ await run("q('.atomCard .splitChip').click()")
+ await check('stage split button dispatches split action',"last('stageAction')?.action==='split'&&last('stageAction')?.id===102")
+ await run("q('#deskBtn').click()")
+ await check('stage desktop button dispatches showDesktop action',"last('stageAction')?.action==='showDesktop'")
+ await run(`host('stageState',{
+  main:{id:101,instance:1,name:'微信',title:'微信',icon:'',source:'Weixin',minimized:false,unreadCount:0,trayOnly:false},
+  cards:[{id:102,instance:2,name:'Antigravity',title:'SuperLongUnbreakableTitle_1234567890_ABCDEFGHIJKLMNOPQRSTUVWXYZ_NoOverflowAllowed',icon:'',source:null,minimized:false,unreadCount:0,trayOnly:false}],
+  overflowCount:0,page:0,pageCount:1
+ })`)
+ await wait(160)
+ await check('few-window stage hides empty placeholder slots and keeps strict width bounds',`(()=>{
+  const shell=q('#stageShell').getBoundingClientRect()
+  const cards=all('.atomCard').map(c=>c.getBoundingClientRect())
+  return cards.length===1 && all('.emptySlot').length===0 &&
+   Math.abs(cards[0].width-shell.width)<=1 && cards[0].right<=shell.right+0.5 &&
+   cards[0].height>=160 && cards[0].height<=215
+ })()`)
+ await run("styleView({dark:false})")
+ await wait(240)
+ await screenshot('stage-light')
+ await run("host('stageReveal',false)")
+ await wait(220)
+ await check('folded stage collapses to high-contrast edge handle region',`!q('#edgePill').hidden &&
+  q('#edgePill').getBoundingClientRect().width>=16 &&
+  last('region').hit.length===1 && clickable(q('#edgePill')) && !last('region').hit.some(r=>inside(r,120,450))`)
+ await screenshot('stage-folded')
+ await verifyStageInteractions({run,send,check,wait,screenshot})
 
  await open('desktop-widgets',1280,720)
  await run(source('src/ChengShell.Host/Slots.js'))

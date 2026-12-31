@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; connect-src 'none'; frame-src 'none'">
+<link rel="stylesheet" href="../shared/glass.css">
+<link rel="stylesheet" href="./view.css">
+<script type="module" src="../shared/theme-engine.js"></script>
+<script type="module" src="./view.js"></script>
+</head>
+<body data-side="left" data-mode="pinned">
+ <button id="edgePill" class="glass" type="button" aria-label="展开窗口侧栏" data-tip="展开侧栏" hidden>
+  <span class="pillBar"></span>
+  <span id="pillArrow" class="pillArrow" aria-hidden="true"></span>
+  <span id="pillDot" class="pillDot" hidden></span>
+ </button>
+
+ <aside id="stageShell" aria-label="窗口侧栏">
+  <header id="railHead" class="glass between" data-hit data-glass>
+   <div class="row headTitle">
+    <span class="pulseDot" aria-hidden="true"></span>
+    <span class="headLabel">后台窗口</span>
+   </div>
+   <div class="row headActions">
+    <button id="pageBtn" class="pageText" type="button" aria-label="翻页后台窗口" data-tip="点击或滚轮切换下一组窗口" hidden></button>
+    <button id="groupBtn" class="iconChip" type="button" hidden></button>
+    <button id="deskBtn" class="iconChip" type="button" aria-label="显露桌面小组件" data-tip="显露桌面小组件"></button>
+    <button id="foldBtn" class="headChip foldChip" type="button" aria-label="收起侧栏" data-tip="收起侧栏并还原窗口">
+     <span>收起</span>
+     <span id="foldArrow" aria-hidden="true"></span>
+    </button>
+   </div>
+  </header>
+
+  <div id="cards" role="list"></div>
+ </aside>
+
+ <div id="stageTip" role="tooltip" hidden></div>
+</body>
+</html>

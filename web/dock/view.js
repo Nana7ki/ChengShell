@@ -6,6 +6,12 @@ import {badgeAnchor} from './badge.js'
 
 const shelf=$('#shelf'),plate=$('#plate'),rail=$('#rail'),preview=$('#preview')
 const favorites=new Set()
+let privateCapture=false
+on('privateCapture',enabled=>{
+ if(enabled!==true)return
+ privateCapture=true
+ if(hot&&!preview.hidden)details(hot,menuOpen)
+})
 const PIN_ICON='M8 3H16M9 3v6l-4 5h14l-4-5V3M12 14v7'
 const STAR_ICON='M12 3.5l2.6 5.3 5.9.8-4.3 4.1 1 5.8L12 16.7 6.8 19.5l1-5.8-4.3-4.1 5.9-.8z'
 let windows=[],pins=[],launcherItems=[],tiles=[],cfg={size:48,zoom:1.55},unread=[],size=48
@@ -166,8 +172,9 @@ function details(t,menu=false){
  const sorted=[...t.group].sort((a,b)=>Number(favorites.has(b.id))-Number(favorites.has(a.id)))
  for(const w of sorted){
   const row=create('div','between'),open=create('button','row flex')
-  open.append(dockIcon(w.icon,w.name),create('span','ell',w.title))
-  open.title='切换到 '+w.title;open.onclick=()=>action(w)
+  open.append(dockIcon(w.icon,w.name),create('span','ell',privateCapture?'已隐藏标题':w.title))
+  if(!privateCapture)open.title='切换到 '+w.title
+  open.onclick=()=>action(w)
   row.append(open)
   if(t.group.length>1){
    const favored=favorites.has(w.id)

@@ -29,6 +29,25 @@ public static class SourceRouting
         }).ToArray();
     }
 
+    // Retires unread notices once the user actively focuses a visible window of the
+    // same application (e.g. via Alt+Tab or clicking the window directly). Unbound
+    // toasts (target == 0) clear on any visible window of that app; bound notices
+    // clear when their bound window is focused or has disappeared.
+    public static long[] ConfirmForeground(Inbox inbox,AppWindow active,AppWindow[] visible,
+        IReadOnlyDictionary<long,AppWindow> originals)
+    {
+        if(active.Minimized || active.Source is not {} source ||
+            !visible.Any(w=>w.Source==source && WindowSearch.SameTarget(w,active))) return [];
+        return inbox.UnreadFor(source).Where(key=>{
+            int idx=inbox.IndexOf(key);
+            if(idx<0) return false;
+            long target=inbox.TargetAt(idx);
+            if(target==0) return true;
+            if(target==active.Id && (!originals.TryGetValue(key,out var previous) || WindowSearch.SameTarget(previous,active))) return true;
+            return !visible.Any(w=>w.Source==source && w.Id==target);
+        }).ToArray();
+    }
+
     public static Source? PinSource(string target,string label)
     {
         if(target.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))

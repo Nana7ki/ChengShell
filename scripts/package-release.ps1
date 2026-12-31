@@ -5,7 +5,7 @@ $dest=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($O
 . "$PSScriptRoot\sdk.ps1"
 . "$PSScriptRoot\public-files.ps1"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$files=@(Get-CheckedFiles $root)
+$files=Get-PublicSnapshot $root -ProjectLocal
 $work=Join-Path $root ('.local\pack-'+[guid]::NewGuid().ToString('N').Substring(0,8))
 $source="$work\source"
 $stage="$work\stage"
@@ -17,12 +17,12 @@ if ((Test-Path -LiteralPath "$dest\$sum") -and
     throw 'Refusing to overwrite an unrelated checksum manifest'
 }
 # Publish only from a fresh, audited snapshot. Ignore stale bin/obj, dist and local overrides.
-Copy-PublicFiles $root $source $files
-$null=Get-CheckedFiles $source
-$assets=@($files | Where-Object {
+Write-PublicSnapshot $files $source
+$assets=[ordered]@{}
+$files.Keys | Where-Object {
     $_ -match '^(web/.+\.(js|html|css|svg)|plugins/(ai-quota|clock-calendar|media-vinyl|quick-launch|system-vitals)/[^/]+\.(js|css|html|json)|plugins/README\.md|docs/(ARCHITECTURE\.md|PUBLISHING\.md|TROUBLESHOOTING\.md|quota-source\.example\.json|assets/[^/]+\.(svg|png))|README(\.en)?\.md|LICENSE|启动清澄桌面\.cmd|一键还原原生桌面\.cmd|无黑框启动\.vbs)$'
-})
-Copy-PublicFiles $source $stage $assets
+} | ForEach-Object { $assets.Add($_,$files[$_]) }
+Write-PublicSnapshot $assets $stage
 Push-Location -LiteralPath $source
 try {
     foreach ($project in 'Watchdog','Host') {
@@ -66,6 +66,7 @@ try {
             ($entry -notlike 'dist/Host/*' -or $runtimeHashes[$item.Name] -ne (Get-FileHash -LiteralPath $item.FullName).Hash)) {
             throw 'Local override outside verified runtime'
         }
+        Assert-ReleaseFile $entry $item.FullName $assets
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$item.FullName,$entry,'Optimal')
     }
 } finally { $archive.Dispose() }
@@ -73,7 +74,9 @@ try {
 $extracted=@(Get-ChildItem -LiteralPath $check -File -Force -Recurse)
 if ($list.Count -ne $extracted.Count) { throw 'Missing ZIP contents' }
 foreach ($file in $extracted) {
-    $original=Join-Path $stage $file.FullName.Substring($check.Length+1)
+    $entry=$file.FullName.Substring($check.Length+1).Replace('\','/')
+    Assert-ReleaseFile $entry $file.FullName $assets
+    $original=Join-Path $stage $entry
     if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw 'ZIP content mismatch' }
 }
 if (!(Get-ChildItem -LiteralPath "$check\notices" -Filter 'toolgood.words.pinyin-*-LICENSE')) { throw 'Missing dictionary license' }

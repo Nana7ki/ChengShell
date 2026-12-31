@@ -30,6 +30,14 @@ The wallpaper palette drives light and dark glass. Try the spring-based fisheye 
 
 No service installation, startup injection, direct registry writes, runtime CDN or ChengShell telemetry. Window titles, notifications and supported local session events are processed locally. Keep `data/` private. Optional external quota providers can access the network.
 
+### Work with real windows
+
+The pinned workbench shows up to four live previews per page. Click a card to switch, or drag it toward the main pane to compare two windows. In a pair, hover over another card and choose **加入** to stack two panes on the right. The comparison button in the header returns to a single window or recalls the last group with its most recently focused pane. Closing a member clears that group. Protected previews show an app icon instead of window contents.
+
+Use the horizontal arrows on the top bar to widen the main pane and press again to restore the previews. The default stays unchanged on restart. **Win + D** hides the rail and its handle. Windows may give another application keyboard focus when it restores the desktop. Use **回到双窗** or **回到三窗** on the top bar to resume a pair or trio in one click. These controls also work in wide mode. The monitor button inside the rail keeps a return handle. **收起** releases the reserved area and restores window placements.
+
+The workbench uses Windows thumbnail and positioning APIs. It leaves fixed-size dialogs, elevated applications and secondary monitors outside the layout.
+
 ### Build and extend
 
 Use the x64 .NET 8 SDK in Windows PowerShell. First restore requires NuGet access.

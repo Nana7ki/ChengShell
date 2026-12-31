@@ -5,8 +5,71 @@ namespace ChengShell.Host;
 sealed partial class Shell
 {
     readonly Dictionary<long,AppWindow> noticeTargets=[];
+    readonly Dictionary<Source,uint> foregroundNoticeInput=[];
+    long pendingReadHwnd;
+    static bool IsUserRecentlyActive(uint maxIdleMs=15_000)
+    {
+        if(WindowArranger.InputTick() is not {} tick) return false;
+        return unchecked((uint)Environment.TickCount-tick)<=maxIdleMs;
+    }
+    AppWindow? ForegroundManagedWindow()
+    {
+        var fg=Desktop.GetForegroundWindow();
+        if(fg==0 || Desktop.IsIconic(fg)) return null;
+        return CurrentWindows().FirstOrDefault(w=>(nint)w.Id==fg && !w.Minimized);
+    }
+    void ClearForegroundUnread(AppWindow? active)
+    {
+        if(check || live || active==null || active.Minimized || active.Source is not {} src) return;
+        if(inbox.UnreadFor(src).Length==0) return;
+        var confirmed=SourceRouting.ConfirmForeground(inbox,active,Visible(src),noticeTargets);
+        if(confirmed.Length==0) return;
+        inbox.ReadActivated(confirmed);
+        foregroundNoticeInput.Remove(src);
+        UpdateInbox();
+    }
+    void ScheduleForegroundReadCheck(AppWindow? active)
+    {
+        if(check || live || disposed) return;
+        if(active==null || active.Minimized || active.Source is not {} src || inbox.UnreadFor(src).Length==0)
+        {
+            pendingReadHwnd=0;
+            readConfirmTimer.Stop();
+            return;
+        }
+        // If this notice arrived while the user was away from keyboard on an already-focused
+        // window, wait until fresh keyboard/mouse input arrives before clearing the badge.
+        if(foregroundNoticeInput.TryGetValue(src,out uint atInput) && WindowArranger.InputTick() is {} nowInput && nowInput==atInput)
+        {
+            pendingReadHwnd=0;
+            readConfirmTimer.Stop();
+            return;
+        }
+        if(pendingReadHwnd==active.Id && readConfirmTimer.IsEnabled) return;
+        pendingReadHwnd=active.Id;
+        readConfirmTimer.Stop();
+        readConfirmTimer.Start();
+    }
+    void ConfirmPendingForegroundRead()
+    {
+        readConfirmTimer.Stop();
+        long hwnd=pendingReadHwnd;
+        pendingReadHwnd=0;
+        if(check || live || disposed || hwnd==0) return;
+        if(Desktop.GetForegroundWindow()!=(nint)hwnd || Desktop.IsIconic((nint)hwnd)) return;
+        var active=CurrentWindows().FirstOrDefault(w=>w.Id==hwnd && !w.Minimized);
+        ClearForegroundUnread(active);
+    }
     void NoticeReceived(Notice item)=>Post(()=>{
         if(check!=(item.Channel==Channel.Test)) return;
+        // When the target app is already focused and the user is actively at the keyboard,
+        // suppress routine new-message unread residue (e.g. reading live QQ chat in foreground).
+        if(!check && item.Channel!=Channel.Test && item.Priority<=0 && ForegroundManagedWindow() is {} fgWin &&
+            fgWin.Source==item.Source && (item.Window==0 || item.Window==fgWin.Id))
+        {
+            if(IsUserRecentlyActive(15_000)) return;
+            if(WindowArranger.InputTick() is {} idleTick) foregroundNoticeInput[item.Source]=idleTick;
+        }
         var now=Environment.TickCount64;
         var policy=NotificationPolicy.For(config,item.Source,focusSession.IsRunning(now));
         bool changed=inbox.Receive(item,now,policy,out bool reveal);
@@ -17,7 +80,11 @@ sealed partial class Shell
             for(int i=0;i<keys.Length;i++)
                 if(inbox.TargetAt(i)==item.Window) noticeTargets.TryAdd(keys[i],target);
         }
-        if(changed) UpdateInbox(reveal);
+        if(changed)
+        {
+            UpdateInbox(reveal);
+
+        }
     });
     void PublishPolicy()
     {
@@ -38,6 +105,7 @@ sealed partial class Shell
         var items=inbox.Items;
         top.Send("inbox",new{items,reveal,keys=inbox.Keys,updated=inbox.UpdatedKey});
         dock.Send("unread",items.Select(x=>x.Source).Distinct().ToArray());
+        PublishStage(false);
     }
     AppWindow[] CurrentWindows()=>destroyed.Count==0?running:running.Where(w=>!destroyed.Contains(w.Id)).ToArray();
 
@@ -190,8 +258,10 @@ sealed partial class Shell
         {
             case "control": Toggle(control);break;
             case "launcher": Toggle(launcher);break;
+            case "toggleStage": ToggleStageHotkey();break;
+            case "wideStage": ToggleWideStage();break;
             case "restore": Application.Current.Shutdown();break;
-            case "reload": _=Reload(true);break;
+            case "reload": _=Reload(true); break;
             case "dark" or "light": Change(config with {Dark=action=="dark"});break;
         }
     }
@@ -216,8 +286,14 @@ sealed partial class Shell
             "hideDesktopIcons"=>config with {HideDesktopIcons=data.GetBoolean()},
             "suppressNativeToasts"=>config with {SuppressNativeToasts=data.GetBoolean()},
             "widgetsLocked"=>config with {WidgetsLocked=data.GetBoolean()},
+
+            "stageEnabled"=>config with {StageEnabled=data.GetBoolean()},
+            "stagePinned"=>config with {StagePinned=data.GetBoolean()},
+            "stageSide"=>config with {StageSide=data.GetString()=="right"?"right":"left"},
+            "stageWidth"=>config with {StageWidth=data.GetInt32()},
             _=>config
         };
+        if(key is "stageEnabled" or "stagePinned") stageFolded=false;
         if(key=="replace" && next.Replace && !guard.Running && !check) { Hint("守护未就绪"); Publish(); return; }
         Change(next);
     }
@@ -234,8 +310,8 @@ sealed partial class Shell
                 // Exercise the real button and look up its current result key, but
                 // never start a process, write the clipboard or change a device.
                 if(type=="run" && sender==launcher) await RunMessage(v);
-                bool readOnlyNotice=type=="notice" && sender==top && v.GetProperty("action").GetString()=="read";
-                if(type is not ("widgetFault" or "search" or "hide" or "settings" or "focusTimer" or "showFocus" or "alerts" or "delivery" or "readWireless") &&
+                bool readOnlyNotice=type=="notice" && sender==top && v.GetProperty("action").GetString() is "read" or "clearAll";
+                if(type is not ("widgetFault" or "search" or "hide" or "settings" or "focusTimer" or "showFocus" or "alerts" or "delivery" or "readWireless" or "stageAction" or "stageHover") &&
                     !readOnlyNotice && !(type=="command" && s=="reload")) return;
             }
             switch(type)
@@ -280,10 +356,21 @@ sealed partial class Shell
                 case "notifications" when sender==control:
                     Process.Start(new ProcessStartInfo("ms-settings:notifications"){UseShellExecute=true});break;
                 case "notice":
+                    string? noticeAction=v.GetProperty("action").GetString();
+                    if(noticeAction=="clearAll")
+                    {
+                        if(inbox.ClearAll())
+                        {
+                            noticeTargets.Clear();
+                            foregroundNoticeInput.Clear();
+                        }
+                        UpdateInbox();
+                        break;
+                    }
                     int index=v.TryGetProperty("key",out var token)?inbox.IndexOf(token.GetInt64()):v.GetProperty("index").GetInt32();
                     var item=inbox.Items.ElementAtOrDefault(index);
                     if(item==null) break;
-                    switch(v.GetProperty("action").GetString())
+                    switch(noticeAction)
                     {
                         case "open": Focus(item.Source,inbox.TargetAt(index),inbox.Keys[index]);break;
                         case "mute":
@@ -295,6 +382,14 @@ sealed partial class Shell
                     AllowAlerts(Enum.Parse<Source>(s),true);break;
                 case "shelfWidth" when sender==dock:
                     shelfWidth=Math.Clamp(v.GetDouble(),0,dock.Width);break;
+                case "stagePorts" when sender==stage:
+                    BindStagePreviews(v);break;
+                case "topGroup" when sender==top:
+                    await TopGroupAction(v);break;
+                case "stageAction" when sender==stage:
+                    await HandleStageAction(v);break;
+                case "stageHover" when sender==stage:
+                    HandleStageHover(v.ValueKind==JsonValueKind.True);break;
                 case "window" when sender==dock:
                     var snapshot=CurrentWindows();
                     var win=snapshot.FirstOrDefault(x=>x.Id==v.GetProperty("id").GetInt64() &&
@@ -373,7 +468,13 @@ sealed partial class Shell
                 case "media": if(!await media.Control(s)) Hint("当前播放器不支持此操作");break;
                 case "brightness": if(await Task.Run(()=>SystemStats.Brightness(v.GetInt32()))==null) Hint("屏幕不支持 WMI 亮度");break;
                 case "output": await Task.Run(()=>Audio.Select(s)); MixerUpdate(await Task.Run(Audio.Read)); break;
-                case "volume": Audio.Volume(v.GetInt32()); break;
+                case "volume":
+                {
+                    var (vol,muted)=Audio.Volume(v.GetInt32());
+                    top.Send("sound",new{Volume=vol,Muted=muted});
+                    if(control.IsVisible) MixerUpdate(await Task.Run(Audio.Read));
+                    break;
+                }
                 case "mute": Audio.Volume(null); MixerUpdate(Audio.Read()); break;
                 case "search" when sender==launcher:
                     // Keep the original string-valued request for older views.
@@ -401,6 +502,7 @@ sealed partial class Shell
                     if(id!=null && plugins.Any(p=>p.Id==id))
                         Change(config with { Positions=new(config.Positions){[id]=v.Deserialize<Position>(Store.Json)!} });
                     break;
+
             }
         }
         catch(Exception e) {dialog=false; Program.Log(e); Hint("操作未完成，请检查目标是否可用");}

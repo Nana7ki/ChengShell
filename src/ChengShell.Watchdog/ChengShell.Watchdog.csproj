@@ -9,5 +9,7 @@
   <ItemGroup>
     <Compile Include="../ChengShell.Core/Recovery.cs" Link="Recovery.cs"/>
     <Compile Include="../ChengShell.Native/Taskbar.cs" Link="Taskbar.cs"/>
+    <Compile Include="../ChengShell.Native/WindowPlacement.cs" Link="WindowPlacement.cs"/>
+    <Compile Include="../ChengShell.Native/PlacementJournal.cs" Link="PlacementJournal.cs"/>
   </ItemGroup>
 </Project>

@@ -54,6 +54,7 @@ sealed partial class Shell : IDisposable
     readonly DesktopWidgetsWindow canvas=new();
     readonly ControlCenterWindow control=new();
     readonly LauncherWindow launcher=new();
+
     readonly Surface[] views;
     readonly Store store=new(Path.Combine(Program.Data,"settings.json"));
     readonly Guardian guard=new();
@@ -76,7 +77,10 @@ sealed partial class Shell : IDisposable
     bool dodgeTop,dodgeBottom,probing;
     (bool Top,bool Bottom) coverage;
     readonly DispatcherTimer meter=new(){Interval=TimeSpan.FromMilliseconds(1000)};
+    readonly DispatcherTimer inputTimer=new(){Interval=TimeSpan.FromMilliseconds(200)};
+    readonly DispatcherTimer readConfirmTimer=new(){Interval=TimeSpan.FromMilliseconds(350)};
     readonly DispatcherTimer wave=new(){Interval=TimeSpan.FromMilliseconds(90)};
+    string? lastInput;
     readonly ToastFeed toasts;
     readonly Media media;
     readonly bool check,live;
@@ -89,15 +93,16 @@ sealed partial class Shell : IDisposable
     AppWindow[] running=[];
     long instance;
     readonly HashSet<long> destroyed=[];
-    AppEntry[] apps=[];
+    AppEntry[] apps=[],alphabeticalApps=[];
     Plugin[] plugins=[];
+
     Picture? currentWall;
     string? current;
     bool full,disposed,dirty,scanning,meterBusy,waveBusy,playing,dialog;
     int sequence;
     public Shell(bool verify,bool capture)
     {
-        views=[top,dock,control,launcher,canvas];
+        views=[top,dock,stage,control,launcher,canvas];
         radioSwitch=new(wireless);
         live=capture;
         check=verify || live;
@@ -168,10 +173,13 @@ sealed partial class Shell : IDisposable
         };
         var source=HwndSource.FromHwnd(top.Handle)!;
         source.AddHook(Hook);
+        InitStage();
         save.Tick+=(_,_)=>Persist();
         focusTimer.Tick+=(_,_)=>{if(focusSession.Expire(Environment.TickCount64)) PublishFocus();};
         refresh.Tick+=async (_,_)=>{refresh.Stop(); await Refresh();};
         meter.Tick+=async (_,_)=>await Sample();
+        inputTimer.Tick+=(_,_)=>SyncInputIndicator();
+        readConfirmTimer.Tick+=(_,_)=>ConfirmPendingForegroundRead();
         quotaTimer.Tick+=async (_,_)=>await RefreshQuota();
         wave.Tick+=async (_,_)=>{
             if(waveBusy || full || !playing || !config.Plugins || config.Disabled.Contains("media-vinyl")) return;
@@ -188,24 +196,34 @@ sealed partial class Shell : IDisposable
         await ImportQuiet();
         WatchPlugins();
         await Reload();
+
         await Wallpaper();
         PublishFocus();
         Publish();
+
         await Pins();
         dock.Send("launcherItems",config.LauncherItems);
         await Refresh();
+        RememberBeforeLock();
         if(live) meter.Interval=TimeSpan.FromMilliseconds(250);
         if(check) meter.Start();
         if(live) { await CaptureDesktop(); return; }
         foreach(var v in new Surface[]{top,dock,canvas}) v.Present();
+
+        SyncStageSurface();
         if(!canvas.Attached) { canvas.Conceal(); Hint("桌面层不可用，组件已暂停"); }
         if(check) { await SelfCheck(); return; }
         windows=new(top.Handle);
         windows.Notify+=NoticeReceived;
         windows.Destroyed+=id=>{
-            if(running.Any(w=>w.Id==id)) destroyed.Add(id);
+            if(running.Any(w=>w.Id==id))
+            {
+                destroyed.Add(id);
+                ForgetStageWindow(id);
+            }
         };
         windows.Changed+=()=>{if(!refresh.IsEnabled) refresh.Start();};
+        windows.ForegroundMoved+=QueueForegroundCheck;
         windows.Fullscreen+=Fullscreen;
         // Tracker consumes location changes for fullscreen detection without raising Changed.
         edges.Tick+=async (_,_)=>await ProbeEdges();
@@ -214,18 +232,25 @@ sealed partial class Shell : IDisposable
         Shortcuts();
         try
         {
-            await guard.Arm(WatchdogPath(),()=>Application.Current.Shutdown());
+            await guard.Arm(WatchdogPath(),()=>Application.Current.Shutdown(),stageSavedPlacements);
         }
         catch(Exception e)
         {
             guard.Dispose();
+            guard.ClosePositions();
             Program.Log(e);
             config=config with { Replace=false };
             Hint("守护未就绪，已保留原任务栏，请检查 Ctrl+Alt+R");
         }
         Publish();
         Fullscreen(FullscreenGuard.Active(Desktop.GetForegroundWindow()));
+        if(StageBoxLocked())
+        {
+            ScheduleForegroundSlotAlign(Desktop.GetForegroundWindow(),force:false);
+            stageSettleTimer.Start();
+        }
         meter.Start();
+        inputTimer.Start();
         wave.Start();
         quotaReady=true;
         SyncQuota();
@@ -240,10 +265,13 @@ sealed partial class Shell : IDisposable
         string search=Desktop.RegisterHotKey(top.Handle,2,0x4001,0x20) ? "Alt + Space" :
             Desktop.RegisterHotKey(top.Handle,2,0x4005,0x20) ? "Alt + Shift + Space" :
             Desktop.RegisterHotKey(top.Handle,2,0x4003,0x20) ? "Ctrl + Alt + Space" : "点击 Dock";
-        Broadcast("shortcuts",new{panel,search});
+        string stageKey=Desktop.RegisterHotKey(top.Handle,3,0x4001,0xC0) ? "Alt + `" :
+            Desktop.RegisterHotKey(top.Handle,3,0x4005,0x41) ? "Alt + Shift + A" :
+            Desktop.RegisterHotKey(top.Handle,3,0x4003,0x41) ? "Ctrl + Alt + A" : "顶栏按钮";
+        Broadcast("shortcuts",new{panel,search,stage=stageKey});
         if(!check && panel!="Alt + C") Hint("Alt + C 不可用，控制中心请用 "+panel);
         if(!check && search!="Alt + Space") Hint("Alt + Space 已被占用，启动台请用 "+search);
-        return $"panel={panel} search={search}";
+        return $"panel={panel} search={search} stage={stageKey}";
     }
     async Task Extras()
     {
@@ -264,7 +292,7 @@ sealed partial class Shell : IDisposable
         if(disposed) return;
         try
         {
-            apps=await Task.Run(Applications.Scan);
+            await IndexApplications();
             if(disposed) return;
             launcher.Send("indexed",apps.Length);
             PublishApps();
@@ -278,10 +306,11 @@ sealed partial class Shell : IDisposable
         var started=DateTimeOffset.UtcNow;
         var path=Path.Combine(Program.Data,"check");
         Directory.CreateDirectory(path);
+        dock.Send("privateCapture",true);
         var registered=Shortcuts();
         displayRegistration=RegisterPowerSettingNotification(top.Handle,SessionDisplay,0);
         await Sample();
-        apps=await Task.Run(Applications.Scan);
+        await IndexApplications();
         launcher.Send("indexed",apps.Length);
         await Panel();
         var permission=await toasts.Check(false);
@@ -307,6 +336,7 @@ sealed partial class Shell : IDisposable
         report.Add($"apps={apps.Length} plugins={plugins.Length} windows={running.Length} trays={Taskbar.Trays().Count}");
         bool blurred=!control.IsVisible;
         bool widgets=await CheckWidgets(report);
+        bool stageOk=await CheckStageSurface(path,report);
         report.Add($"idleDockFps={await dock.Inspect(ReadRate)}");
         report.Add($"dwmFlushHz={await Task.Run(MeasureFlushRate):F2}");
         report.Add(await DisplayProbe.Read(dock.Handle));
@@ -401,6 +431,7 @@ sealed partial class Shell : IDisposable
         bool restoreReachable=await control.Inspect(restoreInView)=="true";
         report.Add($"restoreVisible={restoreVisible} restoreReachable={restoreReachable}");
         layout&=restoreVisible && restoreReachable;
+
         escapeRequest="noDispatch";
         await control.Inspect("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
         await Task.Delay(160);
@@ -408,6 +439,21 @@ sealed partial class Shell : IDisposable
         bool controlRestored=previous==0 || Desktop.GetForegroundWindow()==previous;
         focus&=controlRestored;
         report.Add($"launcherBlur={!launcher.IsVisible} controlEscape={!control.IsVisible} focusRestored={controlRestored} handoff={escapeRequest} bothRestored={focus} controlReload={reloaded}");
+
+        // A stationary physical pointer may already be over the shelf at
+        // startup. Exercise the real leave path before measuring idle edges,
+        // without changing the global cursor or the native hit-test region.
+        bool initiallyHovered=await dock.Inspect("""
+            (() => {
+              const shelf=document.querySelector('#shelf'),preview=document.querySelector('#preview')
+              if(!shelf.matches(':hover') && preview.hidden)return false
+              const active=preview.hidden?shelf:preview
+              active.dispatchEvent(new MouseEvent('mouseleave'))
+              return true
+            })()
+            """)=="true";
+        if(initiallyHovered) await Task.Delay(900);
+        report.Add($"dockInitiallyHovered={initiallyHovered}");
         bool perimeter=await CheckDockPerimeter(report);
         int restClips=dock.HitClipCalls;
         await dock.Inspect("document.querySelector('#shelf').dispatchEvent(new MouseEvent('mouseenter'))");
@@ -448,6 +494,12 @@ sealed partial class Shell : IDisposable
         report.Add($"animHitClips={animHitClips} dockGlassCount={dockGlassCount} frames={frames} fps={fps:F2} p95FrameMs={p95FrameMs:F2} p95WorkMs={p95WorkMs:F2} maxFrameMs={longest:F2}");
         report.Add($"topbarFps={await top.Inspect(ReadRate)} topbarP95={await top.Inspect(ReferenceP95)}");
         report.Add($"dockIntervalsOver17={perf["samples"]!.AsArray().Count(n=>n!.GetValue<double>()>17)}/{frames-1}");
+        // Keep the underlying intervals for diagnosing timing variability.
+        // The control surface is never a substitute for the animated sample.
+        report.Add("dockIntervalsMs="+perf["samples"]!.ToJsonString());
+        report.Add("topbarIntervalsMs="+await top.Inspect("""
+            (()=>{const t=window.__referenceFrames;return t.slice(1).map((v,i)=>v-t[i])})()
+            """));
         // 60 Hz timestamps are quantized to 16.6/16.7 ms.
         bool smooth=await dock.Inspect("window.__sweepDone")== "true" && frames>=35 &&
             fps>=59.5 && p95FrameMs<=17 && p95WorkMs<8 && longest<25;
@@ -469,20 +521,17 @@ sealed partial class Shell : IDisposable
             if(await dock.Inspect("document.querySelector('#preview').offsetHeight>0")=="true") break;
         }
         await Task.Delay(120);
-        // A live window title can contain a private document path. Preserve the
-        // layout and hit boxes while suppressing private text in the saved PNG.
-        bool masked=await dock.Inspect("""
+        // The preview can be repainted between frames. Redact at the source
+        // for the entire diagnostic session and check the actual rendered rows.
+        int rows=JsonSerializer.Deserialize<int>(await dock.Inspect("""
             (()=>{
-              const title=document.querySelector('#preview h3')?.textContent
-              const privateRows=[...document.querySelectorAll('#preview .row .ell')].filter(n=>n.textContent!==title)
-              for(const row of privateRows)row.classList.add('redacted')
-              return privateRows.length>0
+              const rows=[...document.querySelectorAll('#preview .row.flex')]
+              return rows.every(n=>!n.title && n.querySelector('.ell')?.textContent==='已隐藏标题')?rows.length:-1
             })()
-            """)=="true";
-        if(masked) await Task.Delay(100);
-        try { await dock.Capture(path,"fisheye"); }
-        finally { if(masked) await dock.Inspect("document.querySelectorAll('#preview .row .ell').forEach(n=>n.classList.remove('redacted'))"); }
-        report.Add($"previewTitleMasked={masked}");
+            """));
+        if(rows<0) throw new InvalidOperationException("A diagnostic preview still contains a window title.");
+        await dock.Capture(path,"fisheye");
+        report.Add($"previewTitleMasked={rows>0} previewWindowRows={rows}");
         bool clearance=await dock.Inspect("""
             (() => {
               const preview=document.querySelector('#preview').getBoundingClientRect()
@@ -538,7 +587,7 @@ sealed partial class Shell : IDisposable
         try { report.Add($"outputs={Audio.Read().Devices.Length} brightness={SystemStats.Brightness()}"); } catch(Exception e) {Program.Log(e);}
         bool attached=Desktop.IsDesktopChild(canvas.Handle);
         report.Add(string.Join(" ",views.Select(v=>$"{v.View}:0x{v.BackdropResult:X}/{v.BrowserId}"))+$" count={inbox.Items.Length} size={config.Size} attached={attached}");
-        bool behavior=injected && perimeter && layout && routes && timer && hintFits && material && clearance && faults.Count==0 &&
+        bool behavior=injected && perimeter && layout && routes && timer && hintFits && material && clearance && stageOk && faults.Count==0 &&
             reloaded && blurred && escaped && focus && expanded && collapsed && previewHit && shelfHit && clear && widgets &&
             views.Select(v=>v.BrowserId).Distinct().Count()==1 && canvas.Attached && attached &&
             views.All(v=>v.BackdropResult==0) && result=="\"60\"" && inbox.Items.Length==4 &&
@@ -555,11 +604,19 @@ sealed partial class Shell : IDisposable
     {
         if(check && msg==0x218 && w==0x8013) ReadDisplayState(l); // PBT_POWERSETTINGCHANGE
         if(msg==windows?.ShellMessage) windows.Shell((int)w,l);
-        if(msg==0x312 && !check) Post(()=>Toggle(w==1?control:launcher));
+        if(msg==0x312 && !check) Post(()=>{
+            if(w==3) ToggleStageHotkey();
+            else Toggle(w==1?control:launcher);
+        });
         if(msg==0x001a && w==20) Post(()=>_=Wallpaper());
         if(msg==0x7e || msg==explorerMessage) Post(()=>{
             if(msg==explorerMessage) canvas.EnsureDesktop(true);
+            if(msg==0x7e) _=Wallpaper();
             Publish(reposition:true);
+            if(StageBoxLocked())
+            {
+                ScheduleStageReflow();
+            }
         });
         return 0;
     }
@@ -567,9 +624,18 @@ sealed partial class Shell : IDisposable
     {
         if(state==full) return;
         full=state;
+        CancelStageWork();
+        if(state) { desktopReturnTimer.Stop(); stagePreviews.Clear(); }
+        else EvaluateStageDesktopState(CurrentWindows());
         Broadcast("sleep",state);
-        if(full) { top.Conceal(); dock.Conceal(); control.Conceal(); launcher.Conceal(); }
-        else { top.Present(); dock.Present(); }
+        if(full) { inputTimer.Stop(); stageTransition?.Hide(); top.Conceal(); dock.Conceal(); stage.Conceal(); stageBackdrop?.UpdateBounds(CurrentBoxGeometry(),stage.Scale>0?stage.Scale:1d,false); stageFrame?.UpdateBounds(CurrentBoxGeometry(),stage.Scale>0?stage.Scale:1d,false,0); control.Conceal(); launcher.Conceal(); }
+        else
+        {
+            if(!check) inputTimer.Start();
+            top.Present(); dock.Present(); SyncStageSurface();
+
+        }
+        UpdateGuard();
         UpdateDodge();
     }
     async Task ProbeEdges()
@@ -578,6 +644,7 @@ sealed partial class Shell : IDisposable
         probing=true;
         try
         {
+            CheckPreviewAccess();
             coverage=await Task.Run(()=>Desktop.DetectEdgeCoverage());
             if(!disposed) UpdateDodge();
         }
@@ -585,13 +652,16 @@ sealed partial class Shell : IDisposable
     }
     void UpdateDodge(bool force=false)
     {
-        bool nextTop=!check && !full && !config.ReserveTopBar && coverage.Top;
+        bool foldGrace=Environment.TickCount64<stageFoldGraceUntil;
+        bool nextTop=!check && !full && !config.ReserveTopBar && !StageBoxLocked() && !foldGrace && coverage.Top;
         bool nextBottom=!check && !full && config.AutoHide && coverage.Bottom;
-        if(!force && nextTop==dodgeTop && nextBottom==dodgeBottom) return;
+        bool needPointer=nextTop || nextBottom || StageAutoRevealActive();
+        if(!force && nextTop==dodgeTop && nextBottom==dodgeBottom && pointer.IsEnabled==needPointer) return;
         (dodgeTop,dodgeBottom)=(nextTop,nextBottom);
         if(!nextTop) topReveal.Reset();
         if(!nextBottom) dockReveal.Reset();
-        if(nextTop || nextBottom) pointer.Start(); else pointer.Stop();
+        if(!StageAutoRevealActive()) stageReveal.Reset();
+        if(needPointer) pointer.Start(); else pointer.Stop();
         PublishDodge();
     }
     void PublishDodge()
@@ -614,6 +684,7 @@ sealed partial class Shell : IDisposable
         }
         if(dodgeTop) Sample(top,topReveal,true);
         if(dodgeBottom) Sample(dock,dockReveal,false);
+        SampleStageEdge(now,pt,pressed);
         if(changed) PublishDodge();
     }
     async Task Refresh()
@@ -623,9 +694,16 @@ sealed partial class Shell : IDisposable
         try
         {
             var probe=ProbeEdges();
-            var snapshot=await Task.Run(Tracker.Snapshot);
+            var installed=apps;
+            var snapshot=await Task.Run(()=>{
+                var list=Tracker.Snapshot();
+                for(int i=0;i<list.Length;i++)
+                    list[i]=list[i] with { Target=Applications.ResolveWindowTarget(list[i],installed) };
+                return list;
+            });
             await probe;
             if(disposed) return;
+            if(!ReferenceEquals(installed,apps)) refresh.Start();
             if(!check && !snapshot.Any(w=>w.Active)) canvas.EnsureDesktop(true);
             for(int i=0;i<snapshot.Length;i++)
             {
@@ -633,28 +711,53 @@ sealed partial class Shell : IDisposable
                 var prior=running.FirstOrDefault(x=>x.Id==w.Id && x.ProcessId==w.ProcessId && x.Started==w.Started);
                 snapshot[i]=w with
                 {
-                    Instance=prior!=null && !destroyed.Contains(w.Id)?prior.Instance:++instance,
-                    Target=Applications.ResolveWindowTarget(w,apps)
+                    Instance=prior!=null && !destroyed.Contains(w.Id)?prior.Instance:++instance
                 };
             }
             destroyed.Clear();
-            if(snapshot.SequenceEqual(running)) return;
+            bool listChanged=!snapshot.SequenceEqual(running);
             running=snapshot;
+            if(!check)
+            {
+                EvaluateStageDesktopState(running);
+                UpdateStageClearance(Desktop.GetForegroundWindow());
+                ScheduleForegroundReadCheck(running.FirstOrDefault(x=>x.Active));
+            }
+            if(!listChanged) return;
             dock.Send("windows",running);
             if(launcher.IsVisible) launcher.Send("windowsChanged",true);
-            top.Send("focus",running.FirstOrDefault(x=>x.Active)?.Name??"桌面");
+            var activeWindow=running.FirstOrDefault(x=>x.Active);
+            top.Send("focus",activeWindow?.Name??"桌面");
+            if(!check) SyncInputIndicator();
+
+            PublishStage();
+            if(activeWindow!=null && StageBoxLocked()) ScheduleForegroundSlotAlign((nint)activeWindow.Id,force:false);
         }
         finally {scanning=false;}
     }
+    async Task IndexApplications()
+    {
+        var index=await Task.Run(()=>{
+            var list=Applications.Scan();
+            var images=new CatalogIcons(list.Select(a=>a.Icon));
+            var ordered=list.OrderBy(a=>a.Label,StringComparer.CurrentCultureIgnoreCase).ToArray();
+            return (list,images,ordered);
+        });
+        if(disposed) return;
+        apps=index.list;
+        alphabeticalApps=index.ordered;
+        control.Catalog=launcher.Catalog=index.images;
+    }
+
     AppEntry[]? publishedApps;
     void PublishApps()
     {
         if(ReferenceEquals(publishedApps,apps)) return;
-        var list=apps.OrderBy(a=>a.Label,StringComparer.CurrentCultureIgnoreCase)
+        var list=alphabeticalApps
             .Select(a=>new {
                 target=a.Target,
                 name=a.Label,
-                icon=a.Icon,
+                icon=control.IconRef(a.Icon),
                 search=(a.Label+" "+Path.GetFileNameWithoutExtension(a.Target)).ToLowerInvariant()
             }).ToArray();
         control.Send("apps",list);
@@ -723,6 +826,7 @@ sealed partial class Shell : IDisposable
         {
             control.Send("focusState",focusSession.Read(Environment.TickCount64));
             control.Send("wallpaper",new{thumb=currentWall?.Thumb??"",path=current??""});
+
             PublishApps();
             control.Send("brightness",await Task.Run(()=>SystemStats.Brightness()));
             MixerUpdate(await Task.Run(Audio.Read));
@@ -756,6 +860,14 @@ sealed partial class Shell : IDisposable
         catch(OperationCanceledException) when(token.IsCancellationRequested) { }
         catch(Exception e) { Program.Log(e); }
     }
+    void SyncInputIndicator()
+    {
+        if(check || full || disposed) return;
+        var next=Desktop.Input;
+        if(next==lastInput) return;
+        lastInput=next;
+        top.Send("input",next);
+    }
     DateTime publishedDay;
     async Task Sample()
     {
@@ -770,7 +882,9 @@ sealed partial class Shell : IDisposable
         try
         {
             var network=await Task.Run(stats.Sample);
+            if(!check) lastInput=Desktop.Input;
             top.Send("stats",network);
+            if(!check) ScheduleForegroundReadCheck(ForegroundManagedWindow());
             canvas.Send("metrics",vitals.Read(network));
             var today=DateTime.Today;
             if(today!=publishedDay)
@@ -783,18 +897,28 @@ sealed partial class Shell : IDisposable
         catch(Exception) {top.Send("sound",null);}
         finally {meterBusy=false;}
     }
+    int wallpaperVersion;
     async Task Wallpaper()
     {
+        int version=++wallpaperVersion;
+        int width=Desktop.GetSystemMetrics(0),height=Desktop.GetSystemMetrics(1);
         var path=Pictures.Wallpaper();
+        var (pic,cover)=await Task.Run(()=>(Pictures.Load(path),
+            check ? null : WallpaperBlurEngine.CreateBlurredCover(path,width,height)));
+        if(disposed || version!=wallpaperVersion)
+        {
+            cover?.Dispose();
+            return;
+        }
         current=path;
-        var pic=await Task.Run(()=>Pictures.Load(path));
-        if(disposed || current!=path) return;
         currentWall=pic;
         if(pic!=null && pic.Path==current)
         {
             var c=System.Drawing.ColorTranslator.FromHtml(pic.Color);
             seed=new(c.R,c.G,c.B);
         }
+        if(stageBackdrop!=null) stageBackdrop.SetBlurredWallpaper(cover);
+        else cover?.Dispose();
         Publish();
         control.Send("wallpaper",new{thumb=currentWall?.Thumb??"",path=current??""});
     }
@@ -802,13 +926,16 @@ sealed partial class Shell : IDisposable
     void UpdateGuard()
     {
         bool armed=guard.Running,active=config.Replace && armed;
-        byte dockDip=(byte)(active && !config.AutoHide ? Math.Clamp(config.Size+35,0,200) : 0);
-        byte topDip=(byte)(active && config.ReserveTopBar ? 36 : 0);
-        guard.Command=new WatchdogCommand(active,active && config.ReserveTopBar,
-            armed && config.HideDesktopIcons,armed && config.SuppressNativeToasts && toasts.Receiving,dockDip,topDip);
+        var (stageLeft,stageRight,topDip,dockDip)=StageWorkAreaDips(active);
+        bool reserveTop=active && (config.ReserveTopBar || ReserveStageArea());
+        guard.Command=new WatchdogCommand(active,reserveTop,
+            armed && config.HideDesktopIcons,armed && config.SuppressNativeToasts && toasts.Receiving,
+            dockDip,topDip,false,stageLeft,stageRight);
     }
     void Publish(bool reposition=false)
     {
+        stage.RightSide=config.StageSide=="right";
+        stage.StageWidth=config.StageWidth;
         UpdateGuard();
         bool armed=guard.Running,active=config.Replace && armed;
         foreach(var v in views)
@@ -817,16 +944,33 @@ sealed partial class Shell : IDisposable
             v.Position(!active,reposition);
         }
         Broadcast("style",new{config,palette=Palette.Create(seed,config),armed});
+        SyncStageSurface();
+        PublishStage(false);
         UpdateDodge(true);
     }
     void Change(Settings next)
     {
         var old=config;
         if(next==old) return;
+        bool wasLocked=ReserveStageArea();
         bool paths=next.Pins!=old.Pins || next.Folders!=old.Folders || next.Workspace!=old.Workspace || next.LauncherItems!=old.LauncherItems;
         config=paths?next.Normalize():next.ClampValues();
         var c=config;
         if(c==old) return;
+        if(old.StageEnabled!=c.StageEnabled || old.StagePinned!=c.StagePinned || old.Replace!=c.Replace ||
+            old.StageSide!=c.StageSide || old.StageWidth!=c.StageWidth || old.AutoHide!=c.AutoHide)
+        {
+            stageReveal.Reset();
+            if(!c.StageEnabled || !c.StagePinned || !c.Replace) stageWide=false;
+            CancelStageWork();
+            EvaluateStageDesktopState(CurrentWindows());
+            if(!ReserveStageArea() && (wasLocked || !c.StageEnabled || stageDesktopMinimized.Count>0)) _=ReleaseStageLayout();
+            if(StageBoxLocked())
+            {
+                if(!wasLocked) RememberBeforeLock();
+                ScheduleStageReflow();
+            }
+        }
         if(c.Silent!=old.Silent || c.Blocked!=old.Blocked || c.DoNotDisturb!=old.DoNotDisturb || c.BlockAll!=old.BlockAll)
             PublishPolicy();
         if(c.Plugins!=old.Plugins || c.Disabled!=old.Disabled) UpdateGrants();
@@ -835,7 +979,13 @@ sealed partial class Shell : IDisposable
             Size=c.Size,Zoom=c.Zoom})==c)
         {
             if(old.Dark!=c.Dark) foreach(var v in views) v.Theme(c.Dark);
-            if(old.Size!=c.Size && !c.AutoHide) UpdateGuard();
+            if(old.Dark!=c.Dark || old.Opacity!=c.Opacity) SyncStageTheme();
+            if(old.Size!=c.Size && !c.AutoHide)
+            {
+                UpdateGuard();
+                SyncStageSurface();
+                ScheduleStageReflow();
+            }
             var values=new {c.Dark,c.Blur,c.Opacity,c.Warmth,c.Radius,c.Size,c.Zoom};
             var message=new {config=values,palette=Palette.Create(seed,c)};
             if((old with {Size=c.Size,Zoom=c.Zoom})==c)
@@ -845,10 +995,12 @@ sealed partial class Shell : IDisposable
             }
             else Broadcast("material",message);
         }
+
         else if((old with {Silent=c.Silent,Blocked=c.Blocked,DoNotDisturb=c.DoNotDisturb,BlockAll=c.BlockAll})!=c)
             Publish();
         ScheduleSave();
     }
+
     void ScheduleSave()
     {
         dirty=true;
@@ -872,10 +1024,11 @@ sealed partial class Shell : IDisposable
         disposed=true;
         if(displayRegistration!=0) UnregisterPowerSettingNotification(displayRegistration);
         guard.Dispose();
+        DisposeStageOverlays();
         quotaSession.Dispose();
         watcher?.Dispose();
         debounce.Stop();
-        foreach(var t in new[]{meter,wave,refresh,edges,pointer,save,quotaTimer,focusTimer}) t.Stop();
+        foreach(var t in new[]{meter,inputTimer,readConfirmTimer,wave,refresh,edges,pointer,save,quotaTimer,focusTimer,stageThumbTimer,stageAlignTimer,stageSettleTimer}) t.Stop();
         Persist();
         sessions?.Dispose();
         toasts.Dispose();
@@ -884,5 +1037,6 @@ sealed partial class Shell : IDisposable
         saved.GetAwaiter().GetResult();
         Desktop.UnregisterHotKey(top.Handle,1);
         Desktop.UnregisterHotKey(top.Handle,2);
+        Desktop.UnregisterHotKey(top.Handle,3);
     }
 }

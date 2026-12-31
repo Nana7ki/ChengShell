@@ -63,8 +63,6 @@
 #preview .row{width:224px;justify-content:start}
 #preview .close:hover{background:#a2122c;color:white}
 #preview .row .ell{text-align:left}
-#preview .redacted{position:relative;color:transparent;flex:1}
-#preview .redacted:after{content:'已隐藏标题';position:absolute;inset:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
 #preview .manage{margin-top:6px;width:100%}
 #preview .menu-actions{display:flex;flex-direction:column;gap:5px;margin-top:7px;padding-top:7px;border-top:1px solid var(--line)}
 #preview .menu-actions .manage{margin-top:0;gap:7px;justify-content:flex-start;padding:7px 10px;border-radius:11px}

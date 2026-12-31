@@ -61,18 +61,18 @@ sealed partial class Shell
     {
         var customItems=config.LauncherItems.Select(target=>{
             var d=DescribeLauncherItem(target);
-            return new {target,name=d.Name,kind=d.Kind,icon=d.Icon,detail=d.Detail};
+            return new {target,name=d.Name,kind=d.Kind,icon=launcher.IconRef(d.Icon),detail=d.Detail};
         }).ToArray();
         var pinSet=config.Pins.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var appList=apps
+        // Stable ordering preserves the alphabetic tie-break prepared during the scan.
+        var appList=alphabeticalApps
             .OrderByDescending(a=>IsLauncherItem(a.Target))
             .ThenByDescending(a=>pinSet.Contains(a.Target))
             .ThenByDescending(a=>a.Home.Utility)
-            .ThenBy(a=>a.Label,StringComparer.CurrentCultureIgnoreCase)
             .Select(a=>new {
                 target=a.Target,
                 name=a.Label,
-                icon=a.Icon,
+                icon=launcher.IconRef(a.Icon),
                 search=(a.Label+" "+Path.GetFileNameWithoutExtension(a.Target)).ToLowerInvariant(),
                 pinned=pinSet.Contains(a.Target),
                 inLauncher=IsLauncherItem(a.Target)
@@ -187,7 +187,7 @@ sealed partial class Shell
             bool pinned=target!=null && config.Pins.Contains(target,StringComparer.OrdinalIgnoreCase);
             bool inLauncher=homeTarget!=null && IsLauncherItem(homeTarget);
             string? destination=choice.Window!=null?"window":choice.Folder!=null?"folder":null;
-            list.Add((score,new {key,name,kind,icon,target,homeTarget,pinned,inLauncher,custom,detail,minimized,destination,group,instance=choice.Window?.Instance}));
+            list.Add((score,new {key,name,kind,icon=launcher.IconRef(icon),target,homeTarget,pinned,inLauncher,custom,detail,minimized,destination,group,instance=choice.Window?.Instance}));
         }
         if(scope!="folders")
         {

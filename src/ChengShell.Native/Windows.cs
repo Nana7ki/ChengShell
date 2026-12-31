@@ -46,6 +46,7 @@ public sealed class Windows : IDisposable
     readonly nint owner;
     public readonly int ShellMessage=RegisterWindowMessage("SHELLHOOK");
     public event Action? Changed;
+    public event Action<nint>? ForegroundMoved;
     public event Action<long>? Destroyed;
     public event Action<Notice>? Notify;
     public event Action<bool>? Fullscreen;
@@ -76,7 +77,11 @@ public sealed class Windows : IDisposable
         if(kind==0x8001) Destroyed?.Invoke(h);
         if(kind is 3 or 0x800B)
         {
-            if(h==Desktop.GetForegroundWindow()) Fullscreen?.Invoke(FullscreenGuard.Active(h));
+            if(h==Desktop.GetForegroundWindow())
+            {
+                Fullscreen?.Invoke(FullscreenGuard.Active(h));
+                ForegroundMoved?.Invoke(h);
+            }
             if(kind==0x800B) return;
         }
         if(kind==0x800C && Regex.IsMatch(Title(h),@"^(?:[\[(（【]\d+\+?[\])）】]|.*条新消息)")) Flash(h,Channel.Title);

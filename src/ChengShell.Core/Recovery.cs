@@ -1,5 +1,13 @@
 namespace ChengShell.Core;
 
+// Shared by the stage layout and the standalone watchdog. A full four-sided
+// stage footprint is distinct from a native AppBar reservation on any edge.
+public static class StageInsets
+{
+    public const int OuterMarginDip=8, TopMarginDip=42, InnerPadDip=10, GapDip=10;
+    public const int MinRailDip=176, MaxRailDip=272;
+}
+
 public enum LineState { Starting, Healthy, OwnerExit, HeartbeatLost, RestoreRequested, Disconnected }
 public sealed class Recovery(long now)
 {
@@ -20,11 +28,51 @@ public sealed class Recovery(long now)
     }
 }
 
+// Independent of the watcher heartbeat. A script can still request recovery
+// from the owner when the watcher itself has stopped dispatching messages.
+// A frozen watcher also owns the hotkey. The UI owner needs independent
+// evidence that its message pump still runs, even when no command changed.
+public sealed class WatcherPulse(long now)
+{
+    public const int IntervalMs=90, DeadlineMs=550;
+    long last=now, previous=now;
+
+    public bool Missing(long tick,bool received,bool restoreRequested=false)
+    {
+        // Do not turn a pause of both processes (sleep, suspend, debugging)
+        // into evidence against just one of them.
+        if(received || tick-previous>=DeadlineMs || tick<previous) last=tick;
+        previous=tick;
+        // A user-requested emergency need not wait for a full silent
+        // interval once two consecutive pump signals have already been missed.
+        return tick-last>=(restoreRequested ? 2*IntervalMs : DeadlineMs);
+    }
+}
+
+public sealed class RestoreRequest
+{
+    public const string Signal=@"Local\ChengShell.Restore.v1";
+    public const int GraceMs=300;
+    long? since;
+
+    public bool IsOverdue(long now,bool requested,bool ownerStopping)
+    {
+        if(!requested || ownerStopping)
+        {
+            since=null;
+            return false;
+        }
+        return now-(since??=now)>=GraceMs;
+    }
+}
+
 // v2 is negotiated before any takeover. A v1 peer only sees its original four bytes.
 public readonly record struct WatchdogFrame(long Revision,WatchdogCommand Command)
 {
     public const string Prefix="ChengShell.ack2.";
-    public const int Size=12;
+    public static string PulseSignal(string pipeName)=>@"Local\"+pipeName+".pulse";
+    public static string ExitSignal(string pipeName)=>@"Local\"+pipeName+".stop";
+    public const int Size=16;
     // Explicit duplex buffers let either peer publish while the other is
     // between reads (Explorer enforcement, UI dispatcher or pipe teardown).
     public const int BufferSize=4096;
@@ -35,6 +83,8 @@ public readonly record struct WatchdogFrame(long Revision,WatchdogCommand Comman
         Command.Encode().CopyTo(bytes,0);
         if(ack) bytes[0]=0xAC;
         System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(4),Revision);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(12),Command.StageLeftDip);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(14),Command.StageRightDip);
         return bytes;
     }
 
@@ -49,8 +99,12 @@ public readonly record struct WatchdogFrame(long Revision,WatchdogCommand Comman
             if(header[0]!=(ack?0xAC:WatchdogCommand.Magic)) throw new InvalidDataException("Watchdog header");
             header[0]=WatchdogCommand.Magic;
             long revision=System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(data[4..]);
-            if(!WatchdogCommand.TryDecode(header,out var cmd) || revision<=0 || ack && cmd.Shutdown ||
-                revision<last.Revision || revision==last.Revision && cmd!=last.Command)
+            ushort left=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data[12..]);
+            ushort right=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data[14..]);
+            if(!WatchdogCommand.TryDecode(header,out var cmd) || revision<=0 || ack && cmd.Shutdown)
+                throw new InvalidDataException("Watchdog revision");
+            cmd=cmd with { StageLeftDip=left, StageRightDip=right };
+            if(revision<last.Revision || revision==last.Revision && cmd!=last.Command)
                 throw new InvalidDataException("Watchdog revision");
             last=new(revision,cmd);
             used+=Size;
@@ -68,6 +122,10 @@ public sealed class RecoveryLedger
     public WatchdogFrame Current {get;private set;}
     public bool Trays {get;private set;}
     public bool Icons {get;private set;}
+    // Only a coordinated shutdown can use the watcher's exit code as a
+    // release acknowledgement. An unexpected zero exit is still a failure.
+    public bool RequiresFallback(bool expectedStop,bool cleanExit)=>
+        (Trays || Icons) && (!expectedStop || !cleanExit);
     public WatchdogFrame Prepare(WatchdogCommand desired)
     {
         if(Current.Revision==0 || Current.Command!=desired)
@@ -86,7 +144,8 @@ public sealed class RecoveryLedger
 }
 
 public readonly record struct WatchdogCommand(bool Replace,bool ReserveTopBar,bool HideDesktopIcons,
-    bool SuppressNativeToasts,byte DockReserveDip,byte TopReserveDip,bool Shutdown=false)
+    bool SuppressNativeToasts,byte DockReserveDip,byte TopReserveDip,bool Shutdown=false,
+    ushort StageLeftDip=0,ushort StageRightDip=0)
 {
     public const byte Magic=0xA3;
     public byte[] Encode()=>[Magic,(byte)((Replace?1:0)|(ReserveTopBar?2:0)|(HideDesktopIcons?4:0)|

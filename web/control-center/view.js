@@ -2,7 +2,7 @@ import {$,create,on,send,image,icon,ready} from '../shared/bridge.js'
 import {channel,sources,emblem,tint} from '../shared/channels.js'
 import {refreshWireless} from './wireless.js'
 import {mountTimer} from '../shared/focus.js'
-const defaults={widgetsLocked:false,floating:true,autoHide:true,reserveTopBar:false,hideDesktopIcons:true,suppressNativeToasts:true}
+const defaults={widgetsLocked:false,floating:true,autoHide:true,reserveTopBar:false,hideDesktopIcons:true,suppressNativeToasts:true,stageEnabled:true,stagePinned:true,stageSide:'left',stageWidth:252}
 let cfg=defaults,plugins=[],installedApps=[],pinnedList=[]
 const moon='M20.5 14A9 9 0 0 1 10 3.5a9 9 0 1 0 10.5 10.5Z'
 const sun='M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'
@@ -21,6 +21,8 @@ const marks={
  pins:'M8 3H16M9 3v6l-4 5h14l-4-5V3M12 14v7',
  inbox:'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0',
 
+ stage:'M3.5 5.5h5v13h-5zM11.5 5.5h9v13h-9z',
+
 }
 document.querySelectorAll('section h2').forEach(h=>{
  const path=marks[h.dataset.icon]
@@ -33,7 +35,8 @@ function toggle(node,key){
 document.querySelectorAll('[data-toggle]').forEach(n=>toggle(n,n.dataset.toggle))
 const sliders=[
  ['blur','玻璃柔光',0,56,1,'px'],['opacity','不透明度',40,100,1,'%'],['radius','圆角',8,36,1,'px'],
- ['warmth','暖色滤镜',0,100,1,'%'],['size','图标尺寸',32,64,1,'px'],['zoom','鱼眼倍率',1,2,.01,'×']
+ ['warmth','暖色滤镜',0,100,1,'%'],['size','图标尺寸',32,64,1,'px'],['zoom','鱼眼倍率',1,2,.01,'×'],
+ ['stageWidth','轨道宽度',176,272,4,'px']
 ]
 const queuedSliders=new Set()
 sliders.forEach(([key,label,min,max,step,suffix],i)=>{
@@ -54,7 +57,7 @@ sliders.forEach(([key,label,min,max,step,suffix],i)=>{
   else if(!frame)frame=requestAnimationFrame(flush)
  }
  slider.onchange=flush
- row.append(create('span','',label),slider,out);$(i<4?'#material':'#geometry').append(row)
+ row.append(create('span','',label),slider,out);$(i<4?'#material':i<6?'#geometry':'#stageGeo').append(row)
 })
 function selectTab(idx){
  document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',i===idx))
@@ -64,6 +67,7 @@ function selectTab(idx){
 }
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>selectTab(i));selectTab(0)
 on('showFocus',()=>selectTab(2))
+
 on('showConnections',()=>{
  selectTab(1)
  const area=$('#connections')
@@ -71,6 +75,7 @@ on('showConnections',()=>{
   area.animate([{boxShadow:'0 0 0 2px var(--cs-accent)'},{boxShadow:'0 0 0 2px transparent'}],{duration:850})
 })
 $('#mode').onclick=()=>setting('dark',!cfg.dark)
+document.querySelectorAll('#stageSide button').forEach(b=>b.onclick=()=>setting('stageSide',b.dataset.side))
 function list(){
  $('#plugins').replaceChildren()
  for(const p of plugins){
@@ -94,8 +99,10 @@ function material({config:c,palette:p,armed}){
  $('#guard').textContent=armed?'独立守护已连接 · Ctrl + Alt + R 紧急还原':'独立守护未连接，以上接管偏好未生效'
  document.querySelectorAll('[data-toggle]').forEach(n=>n.lastChild.setAttribute('aria-pressed',!!cfg[n.dataset.toggle]))
  $('[data-toggle=replace] button').disabled=!armed
+ document.querySelectorAll('#stageSide button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.side===(cfg.stageSide||'left'))))
  if(prev.plugins!==c.plugins||JSON.stringify(prev.disabled)!==JSON.stringify(c.disabled))list()
  if(JSON.stringify(prev.pins)!==JSON.stringify(c.pins))renderPinApps()
+
 }
 on('material',material)
 on('style',material)
@@ -216,7 +223,13 @@ on('policy',v=>{policy=v;updateChannels()})
 channel.onmessage=e=>{if(e.data?.type==='counts'){counts=e.data.value;updateChannels()}}
 channel.postMessage({type:'request'})
 updateChannels()
-on('shortcuts',v=>$('footer span:last-child').textContent=v.panel)
+on('shortcuts',v=>{
+ $('footer span:last-child').textContent=v.panel
+ $('#stageShortcut').textContent=v.stage?'（'+v.stage+' 切换）':''
+ const stageToggle=$('[data-toggle=stageEnabled]')
+ stageToggle.querySelector('button').ariaLabel=stageToggle.textContent
+})
+
 on('show',()=>{
  if(!$('.system').hidden)refreshWireless()
  channel.postMessage({type:'request'})

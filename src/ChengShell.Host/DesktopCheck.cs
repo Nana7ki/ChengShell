@@ -453,11 +453,14 @@ sealed partial class Shell
                 await Task.Delay(420);
             }
             bool unlocked=Hits(canvas,x,y) && Hits(canvas,bx,by);
+            bool clearBefore=!stage.IsVisible;
             using var before=ScreenPixels();
             await control.Inspect(toggle);
             await Task.Delay(350);
             DwmFlush();
             using var after=ScreenPixels();
+            bool clearAfter=!stage.IsVisible;
+            report.Add($"clockUnobstructed={clearBefore && clearAfter}");
             int same=0,total=0;
             int lowBefore=255,highBefore=0,lowAfter=255,highAfter=0;
             for(int dy=-20;dy<=20;dy+=2)
@@ -486,7 +489,7 @@ sealed partial class Shell
             bool clicked=await canvas.Inspect("document.querySelector('.calendar .days')?.offsetHeight>0")=="true";
             report.Add($"lockedMonthClick={clicked}");
             await canvas.Inspect("document.querySelectorAll('.calendar .pageBar button')[1].click()");
-            return clicked && pages && unlocked && locked && blank && button && canvas.GlassCount>=3 && same>=total*.9;
+            return clearBefore && clearAfter && clicked && pages && unlocked && locked && blank && button && canvas.GlassCount>=3 && same>=total*.9;
         }
         finally
         {
@@ -575,7 +578,7 @@ sealed partial class Shell
         bool pass=false;
         try
         {
-            await guard.Arm(WatchdogPath(),cancel.Cancel);
+            await guard.Arm(WatchdogPath(),cancel.Cancel,stageSavedPlacements);
             if(!canvas.Attached || trays.Count==0) throw new InvalidOperationException("Explorer desktop unavailable");
             canvas.Present();
             canvas.EnsureDesktop(true);

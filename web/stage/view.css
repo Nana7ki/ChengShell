@@ -1,0 +1,405 @@
+:root{
+ --stage-w:252px;
+ --rail-left:18px;
+ --rail-top:52px;
+ --rail-height:calc(100vh - 70px);
+ --card-r:12px;
+ --slot-gap:9px;
+}
+html,body{background:transparent;overflow:hidden}
+body{margin:0;width:100vw;height:100vh;position:relative}
+
+/* 收起态：四角对称圆润高对比液态玻璃胶囊把手（默认停靠左缘中下段避开第三方侧栏，支持上下拖动） */
+#edgePill{
+ position:fixed;
+ top:var(--pill-top, 74%);
+ left:4px;
+ transform:translateY(-50%);
+ width:18px;
+ height:86px;
+ padding:0;
+ border-radius:9px;
+ touch-action:none;
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ justify-content:center;
+ gap:4px;
+ background:color-mix(in srgb,var(--cs-base) 92%,#161c2e 8%);
+ box-shadow:
+  inset 0 0 0 1px color-mix(in srgb,#ffffff 42%,transparent),
+  0 0 0 1px rgba(24,34,58,.24),
+  0 4px 14px rgba(10,18,38,.30);
+ opacity:.96;
+ transition:opacity .2s,box-shadow .24s,background-color .2s;
+}
+:root[data-mode=light] #edgePill{
+ background:rgba(249,250,255,.94);
+ box-shadow:
+  inset 0 0 0 1px #ffffff,
+  0 0 0 1px rgba(72,88,136,.32),
+  0 4px 14px rgba(24,38,76,.20);
+}
+body[data-side=right] #edgePill{
+ left:auto;
+ right:4px;
+ border-radius:9px;
+}
+#edgePill:hover{
+ opacity:1;
+ box-shadow:
+  inset 0 0 0 1px color-mix(in srgb,var(--cs-accent) 45%,transparent),
+  0 0 0 1px color-mix(in srgb,var(--cs-accent) 52%,transparent),
+  0 6px 20px color-mix(in srgb,var(--cs-accent) 34%,rgba(10,18,38,.28));
+}
+.pillBar{
+ width:3.5px;
+ height:34px;
+ border-radius:99px;
+ background:linear-gradient(180deg,color-mix(in srgb,var(--cs-accent) 82%,#6b7cff),var(--cs-accent));
+ box-shadow:0 0 8px color-mix(in srgb,var(--cs-accent) 55%,transparent);
+ flex:none;
+}
+.pillArrow{
+ display:grid;
+ place-items:center;
+ color:var(--cs-text);
+ opacity:.78;
+ transition:transform .22s var(--spring),opacity .2s;
+}
+#edgePill:hover .pillArrow{
+ opacity:1;
+ transform:translateX(1px);
+}
+body[data-side=right] #edgePill:hover .pillArrow{transform:translateX(-1px)}
+.pillArrow svg{width:11px;height:11px;stroke-width:2.4}
+.pillDot{
+ width:6px;
+ height:6px;
+ border-radius:50%;
+ background:#ff4d67;
+ box-shadow:0 0 8px #ff4d67;
+ animation:unreadPulse 1.8s ease-in-out infinite;
+ flex:none;
+}
+
+/* Native clipping and DWM destinations share this shape. Animate paint only. */
+#stageShell{
+ position:fixed;
+ left:var(--rail-left);
+ top:var(--rail-top);
+ width:var(--stage-w);
+ height:var(--rail-height);
+ container-type:inline-size;
+ display:flex;
+ flex-direction:column;
+ gap:var(--slot-gap);
+ transition:opacity .17s ease;
+}
+body.collapsed #stageShell{opacity:0;pointer-events:none}
+#railHead{
+ height:30px;
+ padding:0 5px 0 10px;
+ gap:5px;
+ border-radius:var(--card-r);
+ flex:none;
+ background-color:color-mix(in srgb,var(--cs-base) 78%,transparent);
+ box-shadow:var(--rim);
+}
+:root[data-mode=light] #railHead{
+ background-color:rgba(255,255,255,.82);
+ box-shadow:inset 0 1px #ffffff,inset 0 0 0 1px rgba(196,208,236,.68);
+}
+.headTitle{gap:7px;flex:none}
+.pulseDot{
+ width:6px;
+ height:6px;
+ border-radius:50%;
+ background:var(--cs-accent);
+ box-shadow:0 0 8px var(--halo);
+}
+.headLabel{font-size:12px;font-weight:600;letter-spacing:.2px;white-space:nowrap}
+.headActions{gap:3px;flex:none}
+.headActions button{
+ display:inline-flex;
+ align-items:center;
+ justify-content:center;
+ height:22px;
+ padding:0;
+ gap:3px;
+ font-size:11px;
+ font-weight:600;
+ line-height:1;
+ color:var(--muted);
+ white-space:nowrap;
+ border-radius:8px;
+ background:color-mix(in srgb,var(--cs-text) 6%,transparent);
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--cs-text) 9%,transparent);
+}
+.iconChip{width:23px}
+.headActions .pageText{padding-inline:7px;font-variant-numeric:tabular-nums}
+.headActions .foldChip{
+ border-radius:999px;
+ padding:0 6px 0 8px;
+ color:var(--cs-text);
+ background:color-mix(in srgb,var(--cs-accent) 15%,var(--well));
+}
+#groupBtn{
+ color:color-mix(in srgb,var(--cs-accent) 83%,var(--cs-text));
+ background:color-mix(in srgb,var(--cs-accent) 12%,transparent);
+}
+#groupBtn span{display:none}
+.headActions button:hover,#groupBtn:hover{
+ color:var(--cs-text);
+ background:color-mix(in srgb,var(--cs-accent) 24%,var(--well));
+ box-shadow:inset 0 0 0 1px var(--halo);
+}
+@container (min-width:246px){
+ #pageBtn[hidden]+#groupBtn{width:auto;padding-inline:7px}
+ #pageBtn[hidden]+#groupBtn span{display:inline}
+}
+@container (max-width:245px){
+ #railHead{padding-inline:7px 4px;gap:3px}
+ .pulseDot{display:none}
+ .headActions{gap:2px}
+ .headActions .pageText{padding-inline:5px}
+ .headActions .foldChip{width:23px;padding:0}
+ .foldChip span:first-child{display:none}
+}
+@container (max-width:188px){
+ .headLabel{font-size:11px;letter-spacing:0}
+ .headActions .pageText{padding-inline:3px;font-size:10px;min-width:26px}
+ .headActions button:not(.pageText){width:21px}
+}
+
+/* Size one or two previews for a normal main window. With four, use every pixel. */
+#cards{
+ --preview:clamp(132px,calc(.72 * var(--stage-w) + 23px),215px);
+ flex:1 1 auto;
+ min-height:0;
+ min-width:0;
+ width:100%;
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ grid-template-rows:repeat(4,minmax(0,1fr));
+ gap:var(--slot-gap);
+}
+#cards[data-count="3"]{grid-template-rows:repeat(3,minmax(0,1fr))}
+#cards[data-count="2"]{grid-template-rows:repeat(2,minmax(0,var(--preview)));align-content:start}
+#cards[data-count="1"]{grid-template-rows:minmax(0,var(--preview));align-content:start}
+.atomSlot,.atomCard{
+ position:relative;
+ min-height:0;
+ min-width:0;
+ width:100%;
+ max-width:100%;
+ height:100%;
+}
+.atomCard{
+ border-radius:var(--card-r);
+ overflow:hidden;
+ cursor:pointer;
+ touch-action:none;
+ display:flex;
+ flex-direction:column;
+ background:color-mix(in srgb,var(--cs-base) 78%,transparent);
+}
+.atomCard::after{
+ content:'';
+ position:absolute;
+ inset:0;
+ border-radius:inherit;
+ pointer-events:none;
+ box-shadow:inset 0 0 0 1px var(--line);
+ transition:box-shadow .16s ease;
+}
+.atomCard:is(:hover,:focus-visible)::after,.dragging .atomCard::after{
+ box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--cs-accent) 78%,transparent);
+}
+.cardBar{
+ position:relative;
+ width:100%;
+ min-width:0;
+ height:23px;
+ padding:0 5px 0 8px;
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ gap:4px;
+ flex:none;
+ overflow:hidden;
+ background:linear-gradient(120deg,color-mix(in srgb,var(--cs-accent) 8%,var(--cs-base)),var(--cs-base));
+ border-bottom:1px solid var(--line);
+}
+:root[data-mode=light] .cardBar{
+ background:linear-gradient(115deg,#ffffff,color-mix(in srgb,var(--cs-base) 88%,#fff));
+}
+.cardBarLeft{
+ display:flex;
+ align-items:center;
+ gap:5px;
+ min-width:0;
+ flex:1;
+}
+.cardBarLeft .app-icon{width:13px;height:13px;border-radius:3px;flex:none}
+.cardTitle{
+ display:block;
+ font-size:11px;
+ font-weight:500;
+ color:color-mix(in srgb,var(--cs-text) 88%,var(--muted));
+ line-height:1.4;
+}
+.cardBarRight{display:flex;align-items:center;gap:3px;flex:none}
+.unreadBadge{
+ min-width:15px;
+ height:15px;
+ padding:0 4px;
+ border-radius:999px;
+ color:#fff;
+ background:linear-gradient(135deg,#eb4267,#cb2644);
+ font-size:10px;
+ font-weight:600;
+ display:inline-grid;
+ place-items:center;
+ pointer-events:none;
+}
+.closeChip,.joinChip,.splitChip{
+ height:17px;
+ flex:none;
+ display:inline-grid;
+ place-items:center;
+ border-radius:7px;
+ padding:0;
+ line-height:1;
+ background:transparent;
+ color:var(--muted);
+ opacity:0;
+ width:0;
+ overflow:hidden;
+ pointer-events:none;
+ transition:opacity .14s ease,background-color .14s ease;
+}
+.atomCard:is(:hover,:focus-within) .closeChip{
+ width:18px;
+ opacity:1;
+ pointer-events:auto;
+}
+.closeChip:hover{background:#df354b;color:#fff}
+.joinChip,.splitChip{
+ font-weight:600;
+ font-size:10px;
+ white-space:nowrap;
+ color:color-mix(in srgb,var(--cs-accent) 78%,var(--cs-text));
+ background:color-mix(in srgb,var(--cs-accent) 14%,transparent);
+}
+.atomCard:is(:hover,:focus-within) .joinChip:not([hidden]),
+.atomCard:is(:hover,:focus-within) .splitChip,.dragging .splitChip{
+ width:auto;
+ min-width:33px;
+ padding-inline:6px;
+ opacity:1;
+ pointer-events:auto;
+}
+.joinChip:not([hidden]){background:var(--well);color:var(--cs-text)}
+.joinChip:hover,.splitChip:hover,.splitReady .splitChip{background:var(--cs-accent);color:var(--cs-ink)}
+.dragging .closeChip,.dragging .joinChip{display:none}
+.dragging .cardBar::after{
+ content:'';
+ position:absolute;
+ inset:auto 0 0;
+ height:2px;
+ background:var(--cs-accent);
+ transform:scaleX(var(--progress));
+ transform-origin:left center;
+}
+body[data-side=right] .dragging .cardBar::after{transform-origin:right center}
+.thumbBox{
+ position:relative;
+ flex:1 1 auto;
+ min-height:0;
+ width:100%;
+ overflow:hidden;
+ background:linear-gradient(135deg,color-mix(in srgb,var(--cs-accent) 7%,transparent),transparent),var(--well);
+}
+.thumbImg{
+ width:100%;
+ height:100%;
+ object-fit:contain;
+ display:block;
+}
+.atomCard[data-live=false] .thumbImg{filter:saturate(.85) brightness(.94)}
+/* Use a quiet matte around aspect-fitted native frames. Do not let a previous
+   image or fallback title show through unused margins. */
+.thumbBox.nativeLive{
+ background:linear-gradient(140deg,color-mix(in srgb,var(--cs-accent) 9%,var(--cs-base)),var(--cs-base));
+}
+.thumbBox.nativeLive>*{visibility:hidden}
+/* 极少数托盘/未建帧窗的精致微缩窗预览（绝不显示“实时准备中”空壳） */
+.liveMiniStage{
+ width:100%;
+ height:100%;
+ padding:10px 12px;
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ justify-content:center;
+ gap:6px;
+ text-align:center;
+ background:
+  radial-gradient(circle at 80% 18%,color-mix(in srgb,var(--cs-accent) 22%,transparent),transparent 62%),
+  linear-gradient(155deg,color-mix(in srgb,var(--cs-base) 92%,#ffffff 8%),color-mix(in srgb,var(--cs-accent) 10%,var(--cs-base)));
+}
+:root[data-mode=light] .liveMiniStage{
+ background:
+  radial-gradient(circle at 82% 18%,color-mix(in srgb,var(--cs-accent) 14%,transparent),transparent 64%),
+  linear-gradient(155deg,#ffffff 0%,#f1f5ff 100%);
+}
+.liveMiniStage .app-icon{
+ width:30px;
+ height:30px;
+ border-radius:8px;
+ filter:drop-shadow(0 4px 10px rgba(0,0,0,.16));
+}
+.miniSubtitle{
+ font-size:11px;
+ color:var(--muted);
+ max-width:100%;
+}
+
+/* 主题自适应高不透明度玻璃自定义 Tooltip（彻底消灭 Win95 原生框与透字重影） */
+#stageTip{
+ position:fixed;
+ left:0;
+ top:0;
+ max-width:calc(100vw - var(--stage-w) - 38px);
+ display:-webkit-box;
+ -webkit-box-orient:vertical;
+ -webkit-line-clamp:3;
+ overflow-wrap:anywhere;
+ text-wrap:balance;
+ overflow:hidden;
+ text-overflow:ellipsis;
+ padding:5px 8px;
+ border-radius:8px;
+ font-size:11px;
+ font-weight:500;
+ line-height:1.4;
+ pointer-events:none;
+ z-index:40;
+ color:#f4f7ff;
+ background:rgba(20,24,38,.98);
+ box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 8px 22px rgba(0,0,0,.44);
+}
+#stageTip:has(.tipApps){display:block}
+.tipApps{display:flex;flex-wrap:wrap;gap:0 7px;font-size:10.5px;font-weight:400;opacity:.9}
+.tipApps span{flex:none;max-width:100%}
+:root[data-mode=light] #stageTip{
+ color:#1a243d;
+ background:rgba(255,255,255,.99);
+ box-shadow:inset 0 0 0 1px rgba(176,188,224,.82),0 8px 20px rgba(24,38,76,.18);
+}
+
+@keyframes unreadPulse{
+ 0%,100%{transform:scale(1);opacity:1}
+ 50%{transform:scale(1.08);opacity:.88}
+}

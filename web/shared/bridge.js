@@ -12,6 +12,41 @@ export function icon(path,size=18){
  const p=document.createElementNS(svg.namespaceURI,'path')
  p.setAttribute('d',path);svg.append(p);return svg
 }
+// A catalog can contain megabytes of PNGs. Keep metadata light and ask the
+// owning view for each visible icon only once. No filesystem or network URL.
+const catalogImages=new Map(),requestedImages=new Map()
+let catalogObserver
+function watchImage(node,id,apply){
+ const cached=catalogImages.get(id)
+ if(cached){apply(cached);return}
+ node.style.visibility='hidden'
+ const fetchIcon=()=>{
+  if(catalogImages.has(id)){apply(catalogImages.get(id));return}
+  const waiting=requestedImages.get(id)
+  if(waiting){waiting.push(apply);return}
+  requestedImages.set(id,[apply])
+  send('catalogIcon',id)
+ }
+ catalogObserver??=new IntersectionObserver(entries=>{
+  for(const entry of entries){
+   const el=entry.target
+   if(!entry.isIntersecting&&el.isConnected)continue
+   catalogObserver.unobserve(el)
+   if(el.isConnected)el.loadCatalogImage()
+   delete el.loadCatalogImage
+  }
+ },{rootMargin:'48px'})
+ node.loadCatalogImage=fetchIcon
+ catalogObserver.observe(node)
+}
+on('catalogImage',v=>{
+ const waiting=requestedImages.get(v?.id)
+ if(!waiting)return
+ requestedImages.delete(v.id)
+ const png=typeof v.png==='string'&&v.png.startsWith('data:image/png;base64,')?v.png:null
+ if(png)catalogImages.set(v.id,png)
+ for(const apply of waiting)apply(png)
+})
 export function image(url,label,cls='app-icon'){
  function fallback(){
   const n=create('span',cls+' fallback')
@@ -21,7 +56,15 @@ export function image(url,label,cls='app-icon'){
  }
  if(!url)return fallback()
  const n=create('img',cls);n.onerror=()=>n.replaceWith(fallback())
- n.src=url;n.alt=label;n.draggable=false;return n
+ n.alt=label;n.draggable=false
+ if(/^icon:[1-9]\d*$/.test(url)){
+  watchImage(n,Number(url.slice(5)),png=>{
+   if(!png){n.replaceWith(fallback());return}
+   n.src=png
+   n.style.removeProperty('visibility')
+  })
+ }else n.src=url
+ return n
 }
 export function bind(){
  document.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command))

@@ -26,6 +26,16 @@ internal sealed class RegionGlass : IDisposable
 
     static DispatcherQueueController? queue;
     static Compositor? compositor;
+    internal static Compositor EnsureCompositor()
+    {
+        if(DispatcherQueue.GetForCurrentThread()==null)
+        {
+            Marshal.ThrowExceptionForHR(CreateDispatcherQueueController(new(){Size=12,Thread=2,Apartment=2},out var controller));
+            try {queue=DispatcherQueueController.FromAbi(controller);}
+            finally {Marshal.Release(controller);}
+        }
+        return compositor??=new();
+    }
     readonly DesktopWindowTarget target;
     readonly nint layer;
     readonly ContainerVisual root;
@@ -34,24 +44,18 @@ internal sealed class RegionGlass : IDisposable
 
     public RegionGlass(nint hwnd)
     {
-        if(DispatcherQueue.GetForCurrentThread()==null)
-        {
-            Marshal.ThrowExceptionForHR(CreateDispatcherQueueController(new(){Size=12,Thread=2,Apartment=2},out var controller));
-            try {queue=DispatcherQueueController.FromAbi(controller);}
-            finally {Marshal.Release(controller);}
-        }
-        compositor??=new();
+        var comp=EnsureCompositor();
         // A non-activating, input-transparent child at HWND_BOTTOM keeps
         // the brush above WPF's redirection surface but below WebView2.
         layer=CreateWindowEx(0x08200020,"STATIC","",0x50000000,0,0,1,1,hwnd,0,0,0);
         if(layer==0) throw new InvalidOperationException("Backdrop layer");
-        compositor.As<ICompositorDesktopInterop>().CreateDesktopWindowTarget(layer,true,out var raw);
+        comp.As<ICompositorDesktopInterop>().CreateDesktopWindowTarget(layer,true,out var raw);
         try {target=DesktopWindowTarget.FromAbi(raw);}
         finally {Marshal.Release(raw);}
-        root=compositor.CreateContainerVisual();
+        root=comp.CreateContainerVisual();
         root.RelativeSizeAdjustment=Vector2.One;
         target.Root=root;
-        brush=compositor.CreateHostBackdropBrush();
+        brush=comp.CreateHostBackdropBrush();
     }
     public void SetVisible(bool visible)=>root.IsVisible=visible;
     public void Resize(int width,int height)=>SetWindowPos(layer,1,0,0,width,height,0x10);

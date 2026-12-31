@@ -36,6 +36,11 @@ public sealed record Settings
     public bool BlockAll {get;init;}
     public bool DoNotDisturb {get;init;}
     public bool QuietImported {get;init;}
+
+    public bool StageEnabled {get;init;} = true;
+    public bool StagePinned {get;init;} = true;
+    public string StageSide {get;init;} = "left";
+    public int StageWidth {get;init;} = 252;
     public Dictionary<string,Position> Positions {get;init;} = [];
 
     public Settings ClampValues() => this with
@@ -43,6 +48,9 @@ public sealed record Settings
         Blur=Math.Clamp(Blur,0,56), Radius=Math.Clamp(Radius,8,36),
         Size=Math.Clamp(Size,32,64), Zoom=double.IsFinite(Zoom) ? Math.Clamp(Zoom,1,2) : 1.55,
         Warmth=Math.Clamp(Warmth,0,100), Opacity=Math.Clamp(Opacity,40,100),
+
+        StageSide=StageSide=="right" ? "right" : "left",
+        StageWidth=Math.Clamp(StageWidth,176,272),
     };
 
     public Settings Normalize() => Core.Workspace.Replace(ClampValues() with

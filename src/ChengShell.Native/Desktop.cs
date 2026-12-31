@@ -6,8 +6,6 @@ using System.Text;
 
 namespace ChengShell.Native;
 
-[StructLayout(LayoutKind.Sequential)]
-public struct Rect { public int Left,Top,Right,Bottom; }
 public static class Desktop
 {
     [DllImport("user32")] public static extern bool GetCursorPos(out System.Drawing.Point point);
@@ -37,6 +35,16 @@ public static class Desktop
     [DllImport("gdi32")] static extern bool DeleteObject(nint obj);
     [DllImport("user32")] static extern int SetWindowRgn(nint hwnd,nint region,bool redraw);
     [DllImport("user32")] static extern nint GetKeyboardLayout(uint thread);
+    [DllImport("imm32")] static extern nint ImmGetDefaultIMEWnd(nint hwnd);
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiThreadInfo
+    {
+        public int Size;
+        public uint Flags;
+        public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public Rect CaretRect;
+    }
+    [DllImport("user32")] static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
     [DllImport("user32")] public static extern int GetSystemMetrics(int id);
     [DllImport("user32")] static extern bool SystemParametersInfoW(int action,int param,out Rect rect,int flags);
     public static Rect WorkArea { get { SystemParametersInfoW(48,0,out Rect r,0); return r; } }
@@ -68,13 +76,65 @@ public static class Desktop
         return (top,bottom);
     }
 
+    public static string FormatInput(int langId,bool imeQueried,bool imeOpen,long conversionMode)
+    {
+        if(langId<=0) return "—";
+        int primary=langId & 0x3ff;
+        if(primary==0x09) return "英";
+        if(primary==0x04)
+        {
+            if(!imeQueried) return "中";
+            return imeOpen && (conversionMode & 0x0001)!=0 ? "中" : "英";
+        }
+        if(primary==0x11)
+        {
+            if(!imeQueried) return "日";
+            return imeOpen && (conversionMode & 0x0001)!=0 ? "日" : "英";
+        }
+        if(primary==0x12)
+        {
+            if(!imeQueried) return "韩";
+            return imeOpen && (conversionMode & 0x0001)!=0 ? "韩" : "英";
+        }
+        try { return System.Globalization.CultureInfo.GetCultureInfo(langId).TwoLetterISOLanguageName.ToUpperInvariant(); }
+        catch(ArgumentException) { return "—"; }
+    }
+
     public static string Input
     {
         get
         {
-            var id=(int)GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(),out _)) & 0xffff;
-            try {return System.Globalization.CultureInfo.GetCultureInfo(id).TwoLetterISOLanguageName.ToUpperInvariant();}
-            catch(ArgumentException){return "—";}
+            var fg=GetForegroundWindow();
+            if(fg==0) return "—";
+            uint tid=GetWindowThreadProcessId(fg,out _);
+            if(tid==0) return "—";
+            var gui=new GuiThreadInfo { Size=Marshal.SizeOf<GuiThreadInfo>() };
+            nint focus=GetGUIThreadInfo(tid,ref gui) && gui.Focus!=0 ? gui.Focus : fg;
+            uint focusTid=focus!=fg ? GetWindowThreadProcessId(focus,out _) : tid;
+            if(focusTid==0) focusTid=tid;
+            nint hkl=GetKeyboardLayout(focusTid);
+            if(hkl==0) hkl=GetKeyboardLayout(tid);
+            int langId=(int)hkl & 0xffff;
+            int primary=langId & 0x3ff;
+            if(primary is 0x04 or 0x11 or 0x12)
+            {
+                nint ime=ImmGetDefaultIMEWnd(focus);
+                if(ime==0 && focus!=fg) ime=ImmGetDefaultIMEWnd(fg);
+                if(ime!=0)
+                {
+                    const uint WM_IME_CONTROL=0x0283;
+                    const uint SMTO_ABORTIFHUNG=0x0002;
+                    bool gotOpen=SendMessageTimeout(ime,WM_IME_CONTROL,0x0005,0,SMTO_ABORTIFHUNG,40,out nint open)!=0;
+                    bool gotConv=SendMessageTimeout(ime,WM_IME_CONTROL,0x0001,0,SMTO_ABORTIFHUNG,40,out nint conv)!=0;
+                    if(gotOpen || gotConv)
+                    {
+                        bool isOpen=!gotOpen || open!=0;
+                        long mode=gotConv ? (long)conv : 1L;
+                        return FormatInput(langId,true,isOpen,mode);
+                    }
+                }
+            }
+            return FormatInput(langId,false,false,0);
         }
     }
     public static void SetDarkMode(nint hwnd,bool dark)
