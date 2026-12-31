@@ -6,11 +6,13 @@
 
 <img src="docs/assets/badges.svg" width="650" alt="Windows 11 x64 · .NET 8 · WPF + WebView2 · MIT License · Zero Telemetry">
 
-[下载便携版](../../releases/latest)　·　[三步上手](#三步上手)　·　[开发插件](plugins/README.md)　·　[English](README.en.md)
+[B站实机演示](https://www.bilibili.com/video/BV1bG2UzHEzk)　·　[下载便携版](../../releases/latest)　·　[三步上手](#三步上手)　·　[开发插件](plugins/README.md)　·　[English](README.en.md)
 
 </div>
 
 ![日落深色桌面，微信通知在灵动岛展开，鼠标经过的 Dock 图标放大](docs/assets/dark.png)
+
+> **想先看 60 Hz 鱼眼 Dock、微信灵动岛与启动台实机动效？** 直接看 [B站实机演示视频（BV1bG2UzHEzk）](https://www.bilibili.com/video/BV1bG2UzHEzk)。
 
 **任务栏不在，托盘去哪了？** 点右上角的小箭头。常驻图标和溢出图标分别在「任务栏」「隐藏」两页。点开微信，回一条消息，再按 `Alt + Space`，回到刚才编辑的文档。
 

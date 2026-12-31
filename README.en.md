@@ -6,11 +6,13 @@
 
 <img src="docs/assets/badges.svg" width="650" alt="Windows 11 x64 · .NET 8 · WPF + WebView2 · MIT License · Zero Telemetry">
 
-[Download](../../releases/latest) · [中文](README.md) · [Plugins](plugins/README.md)
+[Video Demo (Bilibili)](https://www.bilibili.com/video/BV1bG2UzHEzk) · [Download](../../releases/latest) · [中文](README.md) · [Plugins](plugins/README.md)
 
 </div>
 
 ![Dark desktop with synthetic wallpaper and a notification](docs/assets/dark.png)
+
+> **Watch the 60 Hz fisheye Dock, Dynamic Island, and Launcher in motion:** [Bilibili video demo (BV1bG2UzHEzk)](https://www.bilibili.com/video/BV1bG2UzHEzk).
 
 ### Get started
 
