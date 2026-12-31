@@ -16,7 +16,7 @@
 
 ### Get started
 
-1. On Windows 11 x64 (build 22621 or newer recommended), get `ChengShell-v0.1.0-win-x64.zip` from [Releases](../../releases/latest). .NET 8 is included. Keep [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) installed.
+1. On Windows 11 x64 (build 22621 or newer recommended), get `ChengShell-v0.2.0-win-x64.zip` from [Releases](../../releases/latest). .NET 8 is included. Keep [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) installed.
 2. Extract everything into a new writable folder. The first launch hides the taskbar and desktop icons by default. Remember **Ctrl + Alt + R**.
 3. Double-click `无黑框启动.vbs` or use `启动清澄桌面.cmd` when VBScript is unavailable. The interface is in Chinese.
 

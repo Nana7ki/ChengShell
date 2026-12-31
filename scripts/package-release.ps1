@@ -10,7 +10,7 @@ $work=Join-Path $root ('.local\pack-'+[guid]::NewGuid().ToString('N').Substring(
 $source="$work\source"
 $stage="$work\stage"
 $check="$work\extracted"
-$zipName='ChengShell-v0.1.0-win-x64.zip'
+$zipName='ChengShell-v0.2.0-win-x64.zip'
 $sum='SHA256SUMS.txt'
 if ((Test-Path -LiteralPath "$dest\$sum") -and
     ((Get-Content -LiteralPath "$dest\$sum" -Raw).Trim() -notmatch ('^[A-Fa-f0-9]{64}  '+[regex]::Escape($zipName)+'$'))) {
@@ -27,7 +27,7 @@ Push-Location -LiteralPath $source
 try {
     foreach ($project in 'Watchdog','Host') {
         $target=if ($project -eq 'Host') { "$stage\dist\Host" } else { "$stage\dist" }
-        Invoke-ChengBuild publish "src\ChengShell.$project" -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -p:Version=0.1.0 -o $target
+        Invoke-ChengBuild publish "src\ChengShell.$project" -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -p:Version=0.2.0 -o $target
     }
 } finally { Pop-Location }
 

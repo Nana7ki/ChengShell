@@ -18,7 +18,7 @@
 
 ## 三步上手
 
-1. **下载**　Windows 11 x64，建议系统版本 22621 或更新。到 [Releases](../../releases/latest) 的 Assets 选 `ChengShell-v0.1.0-win-x64.zip`。已含 .NET 8，请保留系统 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+1. **下载**　Windows 11 x64，建议系统版本 22621 或更新。到 [Releases](../../releases/latest) 的 Assets 选 `ChengShell-v0.2.0-win-x64.zip`。已含 .NET 8，请保留系统 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
 2. **解压**　将整个 ZIP 解到自己有写权限的新文件夹。先记住 **`Ctrl + Alt + R`** 和同目录的 `一键还原原生桌面.cmd`。首次运行默认隐藏原任务栏和桌面图标。
 3. **双击**　运行 `无黑框启动.vbs`。若系统禁用 VBScript，改用 `启动清澄桌面.cmd`。按 `Alt + C` 打开控制中心，可在「系统」页切回共存。
 

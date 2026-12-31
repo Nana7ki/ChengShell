@@ -48,7 +48,7 @@ git remote -v
 在检出的新仓库中，安装 x64 .NET 8 SDK，再执行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-release.ps1`。脚本从已审快照重新编译 Host 和 Watchdog，入包前和解压后复核网页资源哈希、运行时文件类型、托管程序集标识与字符串，并验证三个入口。只将 `release/` 中的 ZIP 和 `SHA256SUMS.txt` 作为附件。不要上传工作目录。
 
 ```powershell
-$zip = '.\release\ChengShell-v0.1.0-win-x64.zip'
+$zip = '.\release\ChengShell-v0.2.0-win-x64.zip'
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
 if ($hash -ne (Get-Content .\release\SHA256SUMS.txt).Split(' ')[0]) { throw 'Hash mismatch' }
 ```
